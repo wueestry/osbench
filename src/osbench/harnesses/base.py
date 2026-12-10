@@ -59,6 +59,10 @@ class SampleContext:
     epoch: int
     model_alias: str | None = None
     gateway_key: str | None = None
+    target: "TaskTarget | None" = None  # noqa: F821
+    source_dir: Path | None = None  # whitebox: a *copy* of the source tree
+    model: str = ""  # "provider/name" of the cell's model
+    wall_seconds: int | None = None  # defaults to budget.wall_seconds
 
 
 class ExternalHarness(Protocol):

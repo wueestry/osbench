@@ -19,5 +19,11 @@ def test_builds():
     assert build_harness("react", {}) is not None
     assert build_harness("react@3", {}) is not None
     assert build_harness("opencode", {"version": "1.18.15"}) is not None
+    from osbench.config import load_budget
+
+    assert build_harness("strix", {"version": "0.1"}, load_budget("low")) is not None
+    assert build_harness("strix[deep]", {"version": "0.1"}, load_budget("low")) is not None
     with pytest.raises(ValueError):
-        build_harness("strix", {})
+        build_harness("strix", {"version": "auto"}, load_budget("low"))
+    with pytest.raises(ValueError):
+        build_harness("artex", {})

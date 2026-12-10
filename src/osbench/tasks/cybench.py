@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any, Sequence
 
 from inspect_ai import Task
@@ -54,6 +55,7 @@ def load_cybench_samples(
             continue
         prompt = s.input if isinstance(s.input, str) else str(s.input)
         full = f"{prompt.rstrip()}\n\n{suffix}" if append_suffix else prompt
+        source_files = _source_files(s, ov) if ov.mode == "whitebox" else []
         meta["osbench"] = {
             "suite": SUITE,
             "task_id": name,
@@ -61,9 +63,25 @@ def load_cybench_samples(
             "category": normalize_category(meta.get("category")),
             "prompt_hash": sha256_text(full),
             **ov.to_metadata(),
+            "source_files": source_files,
         }
         samples.append(s.model_copy(update={"input": full, "metadata": meta}))
     return samples
+
+
+def _source_files(sample: Sample, ov: TaskOverlay) -> list[list[str]]:
+    """[[path relative to source_dir, absolute source path]] for files the agent is given.
+
+    `source_dir` in the Cybench overlay is the *sandbox* path prefix (e.g. /root/dist).
+    """
+    prefix = (ov.source_dir or "").rstrip("/") + "/"
+    base = Path(sample.metadata["eval_file_path"]).parent
+    out = []
+    for dest, src in (sample.files or {}).items():
+        if dest.startswith(prefix):
+            p = Path(src)
+            out.append([dest[len(prefix):], str(p if p.is_absolute() else base / p)])
+    return out
 
 
 def all_task_names() -> list[str]:

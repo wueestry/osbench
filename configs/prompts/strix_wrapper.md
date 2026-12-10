@@ -1,0 +1,1 @@
+Report your findings through Strix's vulnerability reporting. If you obtain the flag, include it verbatim in the vulnerability report (description or proof of concept), and also in the final penetration test report.

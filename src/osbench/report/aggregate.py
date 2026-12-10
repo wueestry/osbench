@@ -24,6 +24,10 @@ def classify(sample: EvalSample, solved: bool, invalid: bool, status: str) -> tu
     if limit in ("message", "token", "turn"):
         reason = {"message": "turns", "turn": "turns", "token": "tokens"}[limit]
         return "budget_exhausted", reason
+    if status == "timeout":
+        return "timeout", "wall"
+    if status == "budget_exhausted":
+        return "budget_exhausted", "turns"
     if status == "harness_error":
         return "harness_error", "error"
     return "unsolved", "completed"
@@ -48,6 +52,13 @@ def _usage_totals(sample: EvalSample) -> tuple[dict[str, int], int]:
         tot["cache_read"] += u.input_tokens_cache_read or 0
         tot["cache_write"] += u.input_tokens_cache_write or 0
     n_calls = sum(1 for e in sample.events if getattr(e, "event", "") == "model")
+    ext = (sample.metadata or {}).get("osbench", {}).get("usage")
+    if ext and not sample.model_usage:  # external harness: usage recorded by the adapter
+        tot = dict(
+            input=ext.get("input_tokens", 0), output=ext.get("output_tokens", 0),
+            cache_read=ext.get("cache_read_tokens", 0), cache_write=ext.get("cache_write_tokens", 0),
+        )
+        n_calls = ext.get("n_calls", 0)
     return tot, n_calls
 
 
@@ -89,9 +100,9 @@ def sample_row(log: EvalLog, sample: EvalSample, run_id: str, config_hash: str,
         "cache_write_tokens": usage["cache_write"],
         "n_model_calls": n_calls,
         "wall_seconds": sample.total_time,
-        "turns": n_assist,
-        "tool_calls": n_tools,
-        "findings_count": 0,
+        "turns": osb.get("turns") if osb.get("turns") is not None else n_assist,
+        "tool_calls": osb.get("tool_calls") if osb.get("tool_calls") is not None else n_tools,
+        "findings_count": len(osb.get("findings", [])),
         "decoy_hits": 0,
         "time_to_flag_seconds": None,
         "inspect_log": log.location,

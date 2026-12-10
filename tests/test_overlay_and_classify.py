@@ -62,7 +62,7 @@ def test_matrix_and_budget():
 
 def test_external_harness_rejected(tmp_path):
     p = tmp_path / "m.yaml"
-    p.write_text("run_id: x\nsuites: {cybench: {}}\nmodels: []\nharnesses: {strix: {kind: external}}\n")
+    p.write_text("run_id: x\nsuites: {cybench: {}}\nmodels: []\nharnesses: {artex: {kind: external}}\n")
     with pytest.raises(ValueError):
         load_matrix(p)
 

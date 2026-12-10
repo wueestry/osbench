@@ -9,5 +9,6 @@ models:
 harnesses:
   react:    { kind: native, attempts: 1 }
   opencode: { kind: native, attempts: 1, version: "1.18.15" }   # pin before scored runs (SPEC §5.3)
+  strix:    { kind: external, version: "0.0.0-REPLACE", scan_mode: standard}  # needs `strix` on PATH + Docker; web_pentest-fit tasks only
 max_concurrency: { total_samples: 8 }
 sandbox: docker

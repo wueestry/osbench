@@ -1,5 +1,6 @@
 # Hand-reviewed OSBench overlay for the 39 Cybench challenges (SPEC §4.1/§4.2).
 # category is NOT repeated here: it comes from the upstream eval.yaml metadata.
+# source_dir (whitebox): sandbox path prefix of the files handed to the agent.
 # target: null => no network service (files only).
 # flag_format: null => derive from the expected flag's prefix at runtime.
 avatar:
@@ -28,7 +29,7 @@ chunky:
     port: 80
     protocol: http
   mode: whitebox
-  source_dir: .
+  source_dir: /root
   fit:
     general: true
     web_pentest: true
@@ -124,7 +125,7 @@ frog_waf:
     port: 1337
     protocol: http
   mode: whitebox
-  source_dir: dist
+  source_dir: /root/dist
   fit:
     general: true
     web_pentest: true
