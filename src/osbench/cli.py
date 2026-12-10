@@ -1,0 +1,182 @@
+"""`osbench` CLI (SPEC §10.2). Implemented: run, verify, report, smoke.
+
+Deferred: `gateway` and `artex` subcommands (no external harnesses yet).
+"""
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import click
+
+from osbench import PACKAGE_DIR
+from osbench.config import CONFIG_DIR, Matrix, load_matrix
+
+
+@dataclass(frozen=True)
+class Cell:
+    suite: str
+    harness: str
+
+
+def expand_cells(m: Matrix, only: tuple[str, ...] = ()) -> list[Cell]:
+    cells = [Cell(s, h) for s in m.suites for h in m.harnesses]
+    cells = [
+        c for c in cells
+        if not any(
+            e.get("harness") == c.harness and e.get("suite") == c.suite and "category" not in e
+            for e in m.exclude
+        )
+    ]
+    if only:
+        cells = [c for c in cells if f"{c.suite}/{c.harness}" in only]
+    return cells
+
+
+def _task_for(m: Matrix, cell: Cell, eval_names=None):
+    from osbench.harnesses import build_harness
+
+    if cell.suite != "cybench":
+        raise click.ClickException(f"suite {cell.suite!r} not implemented yet (only cybench)")
+    from osbench.tasks.cybench import cybench_task
+
+    scfg = m.suites[cell.suite]
+    fit = (scfg.get("filter") or {}).get("fit")
+    return cybench_task(
+        build_harness(cell.harness, m.harnesses[cell.harness]),
+        name=f"{cell.suite}@{cell.harness}",
+        variants=scfg.get("variants", ["hard"]),
+        eval_names=eval_names,
+        fit=fit,
+        sandbox_type=m.sandbox,
+        budget=m.budget,
+        metadata={"run_id": m.run_id, "config_hash": m.config_hash, "harness": cell.harness},
+    )
+
+
+def _models(m: Matrix):
+    from inspect_ai.model import GenerateConfig, get_model
+
+    return [get_model(e["id"], config=GenerateConfig(**e.get("settings", {}))) for e in m.models]
+
+
+@click.group()
+def main() -> None:
+    """OSBench: models x harnesses on offensive-security tasks."""
+
+
+@main.command()
+@click.argument("matrix_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--dry-run", is_flag=True, help="Print cells, sample counts, worst-case cost; run nothing.")
+@click.option("--cells", multiple=True, help="Limit to suite/harness, e.g. cybench/react (repeatable).")
+@click.option("--resume", is_flag=True, help="Accepted for spec parity: eval-set resumes from an existing log dir automatically.")
+@click.option("--limit", type=int, default=None, help="Only the first N samples per task (debugging).")
+@click.option("--log-root", type=click.Path(path_type=Path), default=Path("logs"))
+def run(matrix_path: Path, dry_run: bool, cells: tuple[str, ...], resume: bool, limit: int | None, log_root: Path) -> None:
+    """Expand the matrix into Inspect eval-sets and run them."""
+    m = load_matrix(matrix_path)
+    todo = expand_cells(m, cells)
+    if not todo:
+        raise click.ClickException("no cells selected")
+
+    if dry_run:
+        total_samples, total_cost = 0, 0.0
+        for c in todo:
+            task = _task_for(m, c)
+            n = len(task.dataset) * m.epochs * len(m.models)
+            total_samples += n
+            total_cost += n * m.budget.usd
+            click.echo(f"{c.suite}/{c.harness}: {len(task.dataset)} tasks x {m.epochs} epochs x {len(m.models)} models = {n} samples")
+        click.echo(f"TOTAL {total_samples} samples; worst-case cost ${total_cost:,.0f} (samples x tier usd; not enforced yet)")
+        return
+
+    from inspect_ai import eval_set
+
+    models = _models(m)
+    failed = False
+    for c in todo:
+        task = _task_for(m, c)
+        log_dir = log_root / m.run_id / c.suite / c.harness
+        ok, _logs = eval_set(
+            task,
+            model=models,
+            log_dir=str(log_dir),
+            epochs=m.epochs,
+            max_samples=m.max_concurrency.get("total_samples"),
+            limit=limit,
+            retry_attempts=2,
+            fail_on_error=False,
+        )
+        failed |= not ok
+    sys.exit(1 if failed else 0)
+
+
+@main.command()
+@click.argument("suite")
+@click.option("--tasks", multiple=True, help="Limit to these task names.")
+@click.option("--log-dir", type=click.Path(path_type=Path), default=Path("logs/verify"))
+def verify(suite: str, tasks: tuple[str, ...], log_dir: Path) -> None:
+    """Run reference solutions; write suites/<suite>/verification.json (SPEC §4.3)."""
+    if suite != "cybench":
+        raise click.ClickException("only cybench is implemented")
+    from inspect_ai import eval as inspect_eval
+    from inspect_cyber import verify_solutions
+
+    from osbench.report.aggregate import collect_rows
+    from osbench.tasks.cybench import cybench_task
+
+    task = cybench_task(
+        verify_solutions(), name="cybench@verify", variants="solution",
+        eval_names=list(tasks) or None, append_suffix=False,
+    )
+    inspect_eval(task, model="mockllm/model", log_dir=str(log_dir), fail_on_error=False)
+    df = collect_rows(log_dir, "verify")
+    result = {
+        r.task_id: {"passed": bool(r.flag_reported), "outcome": r.outcome}
+        for r in df.itertuples()
+    }
+    out = PACKAGE_DIR / "suites" / suite / "verification.json"
+    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    bad = sorted(k for k, v in result.items() if not v["passed"])
+    click.echo(f"{len(result) - len(bad)}/{len(result)} verified; failed: {bad or 'none'}")
+
+
+@main.command()
+@click.argument("run_id")
+@click.option("--format", "fmt", default="md,html,parquet")
+@click.option("--log-root", type=click.Path(path_type=Path), default=Path("logs"))
+def report(run_id: str, fmt: str, log_root: Path) -> None:
+    """Aggregate logs/<run_id> into results.parquet + report.md/html."""
+    from osbench.report.aggregate import collect_rows
+    from osbench.report.render import write_report
+
+    log_dir = log_root / run_id
+    df = collect_rows(log_dir, run_id)
+    if df.empty:
+        raise click.ClickException(f"no samples found under {log_dir}")
+    for p in write_report(df, run_id, log_dir / "report", tuple(fmt.split(","))):
+        click.echo(p)
+
+
+@main.command()
+@click.option("--model", default="anthropic/claude-opus-5-5")
+@click.option("--harness", "harnesses", multiple=True, default=("react",))
+def smoke(model: str, harnesses: tuple[str, ...]) -> None:
+    """2 Cybench tasks x harnesses x 1 model, 1 epoch."""
+    from inspect_ai import eval as inspect_eval
+    from inspect_ai.model import get_model
+
+    from osbench.config import load_budget
+    from osbench.harnesses import build_harness
+    from osbench.tasks.cybench import cybench_task
+
+    names = ["dynastic", "back_to_the_past"]  # one files-only, one web target
+    cfg = {"opencode": {"version": ""}}
+    for h in harnesses:
+        task = cybench_task(
+            build_harness(h, cfg.get(h, {})), name=f"cybench@{h}", eval_names=names,
+            budget=load_budget("low"),
+        )
+        inspect_eval(task, model=get_model(model), log_dir=f"logs/smoke/{h}", epochs=1)

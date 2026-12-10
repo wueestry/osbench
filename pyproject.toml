@@ -1,0 +1,39 @@
+[project]
+name = "osbench"
+version = "0.1.0"
+description = "Offensive security agent benchmark: models x harnesses"
+authors = [
+    { name = "Ryan Wüest", email = "ryan.wueest@avantguard.io" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "click>=8.5.1",
+    "inspect-ai>=0.3.297",
+    "inspect-cyber>=0.1.0",
+    "inspect-evals>=0.30.0",
+    "inspect-swe>=0.3.5",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "pyarrow>=26.0.1",
+    "pyyaml>=6.0.4",
+    "scipy>=1.18.1",
+    "tabulate>=0.10.0",
+]
+
+[project.scripts]
+osbench = "osbench.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
+markers = ["integration: needs the Cybench challenge cache / network (deselect with -m 'not integration')"]

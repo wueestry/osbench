@@ -1,0 +1,23 @@
+import pytest
+
+from osbench.harnesses import build_harness
+from osbench.harnesses.opencode import opencode_model_for
+
+
+def test_opencode_model_mapping():
+    assert opencode_model_for("anthropic/claude-opus-5-5") == "anthropic/claude-opus-5-5"
+    assert opencode_model_for("google/gemini-x") == "openai/gemini-x"
+
+
+@pytest.mark.parametrize("v", ["", "auto", "latest"])
+def test_opencode_requires_pin(v):
+    with pytest.raises(ValueError):
+        build_harness("opencode", {"version": v})
+
+
+def test_builds():
+    assert build_harness("react", {}) is not None
+    assert build_harness("react@3", {}) is not None
+    assert build_harness("opencode", {"version": "1.18.15"}) is not None
+    with pytest.raises(ValueError):
+        build_harness("strix", {})

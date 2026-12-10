@@ -1,0 +1,13 @@
+run_id: 2026-12-osbench-v1
+budget_tier: standard
+epochs: 3
+suites:
+  cybench: { variants: [hard] }          # add `filter: { fit: [web_pentest] }` for the web subset
+models:
+  - id: anthropic/claude-opus-5-5
+    settings: { reasoning_effort: high }
+harnesses:
+  react:    { kind: native, attempts: 1 }
+  opencode: { kind: native, attempts: 1, version: "1.18.15" }   # pin before scored runs (SPEC §5.3)
+max_concurrency: { total_samples: 8 }
+sandbox: docker

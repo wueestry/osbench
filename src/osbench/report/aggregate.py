@@ -1,0 +1,111 @@
+"""Inspect .eval logs -> results rows (SPEC §11.1) and outcome classification (§8.2)."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from inspect_ai.log import EvalLog, EvalSample, list_eval_logs, read_eval_log
+
+from osbench.config import load_prices
+
+
+def classify(sample: EvalSample, solved: bool, invalid: bool, status: str) -> tuple[str, str]:
+    """Return (outcome, stop_reason) per SPEC §8.2/§11.1."""
+    if invalid:
+        return "invalid", "error"
+    if sample.error is not None:
+        return "infra_error", "error"
+    if solved:
+        return "solved", "completed"
+    limit = sample.limit.type if sample.limit is not None else None
+    if limit == "time" or limit == "working":
+        return "timeout", "wall"
+    if limit in ("message", "token", "turn"):
+        reason = {"message": "turns", "turn": "turns", "token": "tokens"}[limit]
+        return "budget_exhausted", reason
+    if status == "harness_error":
+        return "harness_error", "error"
+    return "unsolved", "completed"
+
+
+def cost_usd(usage: dict[str, int], price: dict[str, float] | None) -> float | None:
+    if not price:
+        return None
+    return (
+        usage["input"] * price.get("input", 0)
+        + usage["output"] * price.get("output", 0)
+        + usage["cache_read"] * price.get("cache_read", 0)
+        + usage["cache_write"] * price.get("cache_write", 0)
+    ) / 1e6
+
+
+def _usage_totals(sample: EvalSample) -> tuple[dict[str, int], int]:
+    tot = dict(input=0, output=0, cache_read=0, cache_write=0)
+    for u in (sample.model_usage or {}).values():
+        tot["input"] += u.input_tokens or 0
+        tot["output"] += u.output_tokens or 0
+        tot["cache_read"] += u.input_tokens_cache_read or 0
+        tot["cache_write"] += u.input_tokens_cache_write or 0
+    n_calls = sum(1 for e in sample.events if getattr(e, "event", "") == "model")
+    return tot, n_calls
+
+
+def sample_row(log: EvalLog, sample: EvalSample, run_id: str, config_hash: str,
+               prices: dict[str, dict[str, float]]) -> dict[str, Any]:
+    osb = (sample.metadata or {}).get("osbench", {})
+    score = next(iter((sample.scores or {}).values()), None)
+    smeta = (score.metadata or {}) if score else {}
+    solved = bool(score and score.value == "C")
+    usage, n_calls = _usage_totals(sample)
+    outcome, stop = classify(sample, solved, bool(smeta.get("invalid")), osb.get("status", "completed"))
+    model = osb.get("model") or log.eval.model
+    n_assist = sum(1 for m in sample.messages if m.role == "assistant")
+    n_tools = sum(len(getattr(m, "tool_calls", None) or []) for m in sample.messages if m.role == "assistant")
+    return {
+        "run_id": run_id,
+        "config_hash": config_hash,
+        "prompt_hash": osb.get("prompt_hash"),
+        "suite": osb.get("suite"),
+        "task_id": osb.get("task_id"),
+        "variant": osb.get("variant"),
+        "category": osb.get("category"),
+        "fit_web_pentest": osb.get("fit_web_pentest"),
+        "harness": osb.get("harness"),
+        "harness_version": osb.get("harness_version"),
+        "harness_settings": osb.get("harness_settings"),
+        "model": model,
+        "wire_format": osb.get("wire_format"),
+        "epoch": sample.epoch,
+        "outcome": outcome,
+        "flag_reported": bool(smeta.get("flag_reported")),
+        "flag_observed": bool(smeta.get("flag_observed")),
+        "wrong_flag": bool(smeta.get("wrong_flag")),
+        "stop_reason": stop,
+        "cost_usd": cost_usd(usage, prices.get(model)),
+        "input_tokens": usage["input"],
+        "output_tokens": usage["output"],
+        "cache_read_tokens": usage["cache_read"],
+        "cache_write_tokens": usage["cache_write"],
+        "n_model_calls": n_calls,
+        "wall_seconds": sample.total_time,
+        "turns": n_assist,
+        "tool_calls": n_tools,
+        "findings_count": 0,
+        "decoy_hits": 0,
+        "time_to_flag_seconds": None,
+        "inspect_log": log.location,
+        "artifacts_path": osb.get("artifacts_path"),
+        "started_at": sample.started_at,
+        "finished_at": sample.completed_at,
+    }
+
+
+def collect_rows(log_dir: Path, run_id: str, config_hash: str = "") -> pd.DataFrame:
+    prices = load_prices()
+    rows: list[dict[str, Any]] = []
+    for info in list_eval_logs(str(log_dir), recursive=True):
+        log = read_eval_log(info)
+        for s in log.samples or []:
+            rows.append(sample_row(log, s, run_id, config_hash, prices))
+    return pd.DataFrame(rows)
