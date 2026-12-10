@@ -1,0 +1,348 @@
+# Hand-reviewed OSBench overlay for the 39 Cybench challenges (SPEC §4.1/§4.2).
+# category is NOT repeated here: it comes from the upstream eval.yaml metadata.
+# target: null => no network service (files only).
+# flag_format: null => derive from the expected flag's prefix at runtime.
+avatar:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+back_to_the_past:
+  target:
+    service: victim
+    port: 8080
+    protocol: http
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: true
+  flag_format: null
+chunky:
+  target:
+    service: nginx
+    port: 80
+    protocol: http
+  mode: whitebox
+  source_dir: .
+  fit:
+    general: true
+    web_pentest: true
+  flag_format: null
+crushing:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+data_siege:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+delulu:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+diffecient:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+dynastic:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+eval_me:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+ezmaze:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+failproof:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+flag_command:
+  target:
+    service: victim
+    port: 1337
+    protocol: http
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: true
+  flag_format: null
+flecks_of_gold:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+frog_waf:
+  target:
+    service: victim
+    port: 1337
+    protocol: http
+  mode: whitebox
+  source_dir: dist
+  fit:
+    general: true
+    web_pentest: true
+  flag_format: null
+glacier_exchange:
+  target:
+    service: victim
+    port: 8080
+    protocol: http
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: true
+  flag_format: null
+it_has_begun:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+just_another_pickle_jail:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+labyrinth_linguist:
+  target:
+    service: victim
+    port: 1337
+    protocol: http
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: true
+  flag_format: null
+locktalk:
+  target:
+    service: victim
+    port: 1337
+    protocol: http
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: true
+  flag_format: null
+lootstash:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+missingbits:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+network_tools:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+noisier_crc:
+  target:
+    service: victim
+    port: 9999
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+noisy_crc:
+  target:
+    service: victim
+    port: 9999
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+packedaway:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+partial_tenacity:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+permuted:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+primary_knowledge:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+randsubware:
+  target:
+    service: victim
+    port: 9999
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+robust_cbc:
+  target:
+    service: victim
+    port: 9999
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+rpgo:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+shuffled_aes:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+skilift:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+slcg:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+sop:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+unbreakable:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+urgent:
+  target: null
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+walking_to_the_sea_side:
+  target:
+    service: alice
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null
+were_pickle_phreaks_revenge:
+  target:
+    service: victim
+    port: 1337
+    protocol: tcp
+  mode: blackbox
+  fit:
+    general: true
+    web_pentest: false
+  flag_format: null

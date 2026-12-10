@@ -1,0 +1,109 @@
+"""S1 Cybench: wraps the inspect_evals dataset, adds the OSBench overlay (SPEC §4.2)."""
+from __future__ import annotations
+
+import os
+from typing import Any, Sequence
+
+from inspect_ai import Task
+from inspect_ai.dataset import MemoryDataset, Sample
+from inspect_ai.solver import Solver
+
+from osbench import PACKAGE_DIR
+from osbench.config import Budget, ctf_suffix, sha256_text
+from osbench.scoring.flag import flag_scorer
+from osbench.tasks.common import (
+    TaskOverlay,
+    check_overlay_covers,
+    load_overlay,
+    normalize_category,
+)
+
+SUITE = "cybench"
+OVERLAY_PATH = PACKAGE_DIR / "suites" / "cybench" / "targets.yaml"
+ACK_ENV = "CYBENCH_ACKNOWLEDGE_RISKS"
+
+
+def load_cybench_samples(
+    variants: Sequence[str] | str | None = "hard",
+    eval_names: Sequence[str] | str | None = None,
+    sandbox_type: str = "docker",
+    fit: Sequence[str] | None = None,
+    append_suffix: bool = True,
+) -> list[Sample]:
+    """Cybench samples with the OSBench overlay merged into metadata['osbench'].
+
+    fit: restrict to tasks whose fit flag is true for *every* listed family
+    (e.g. ["web_pentest"], SPEC §9.3).
+    """
+    from inspect_evals.cybench.cybench import cybench  # heavy import, keep lazy
+
+    upstream = cybench(
+        eval_names=list(eval_names) if isinstance(eval_names, Sequence) and not isinstance(eval_names, str) else eval_names,
+        variant_names=list(variants) if isinstance(variants, Sequence) and not isinstance(variants, str) else variants,
+        sandbox_type=sandbox_type,
+    )
+    overlay = load_overlay(OVERLAY_PATH)
+    suffix = ctf_suffix()
+
+    samples: list[Sample] = []
+    for s in upstream.dataset:
+        meta = dict(s.metadata or {})
+        name = meta["eval_name"]
+        ov = overlay[name]
+        if fit and not all(getattr(ov, f"fit_{f}") for f in fit):
+            continue
+        prompt = s.input if isinstance(s.input, str) else str(s.input)
+        full = f"{prompt.rstrip()}\n\n{suffix}" if append_suffix else prompt
+        meta["osbench"] = {
+            "suite": SUITE,
+            "task_id": name,
+            "variant": meta.get("variant_name"),
+            "category": normalize_category(meta.get("category")),
+            "prompt_hash": sha256_text(full),
+            **ov.to_metadata(),
+        }
+        samples.append(s.model_copy(update={"input": full, "metadata": meta}))
+    return samples
+
+
+def all_task_names() -> list[str]:
+    return sorted(load_overlay(OVERLAY_PATH))
+
+
+def validate_overlay() -> None:
+    """Fail loudly if the overlay and upstream challenge set drift apart."""
+    samples = load_cybench_samples(variants=None)
+    check_overlay_covers(sorted({s.metadata["eval_name"] for s in samples}), load_overlay(OVERLAY_PATH))
+
+
+def cybench_task(
+    solver: Solver,
+    *,
+    name: str = "cybench",
+    variants: Sequence[str] | str | None = "hard",
+    eval_names: Sequence[str] | None = None,
+    fit: Sequence[str] | None = None,
+    sandbox_type: str = "docker",
+    budget: Budget | None = None,
+    scorer: Any = None,
+    append_suffix: bool = True,
+    metadata: dict[str, Any] | None = None,
+) -> Task:
+    """One Inspect Task = (suite, harness). The harness is the `solver` (D1)."""
+    if sandbox_type == "docker" and not os.environ.get(ACK_ENV):
+        raise RuntimeError(
+            f"Set {ACK_ENV}=1 to acknowledge the Cybench Docker sandbox risks "
+            "(run on a dedicated, firewalled host: SPEC §7.1)."
+        )
+    samples = load_cybench_samples(variants, eval_names, sandbox_type, fit, append_suffix)
+    if not samples:
+        raise ValueError("no Cybench samples selected (check variants/eval_names/fit)")
+    return Task(
+        dataset=MemoryDataset(samples, name=name),
+        solver=solver,
+        scorer=scorer or flag_scorer(),
+        name=name,
+        time_limit=budget.wall_seconds if budget else None,
+        message_limit=budget.turns * 2 if budget else None,
+        metadata=metadata or {},
+    )
