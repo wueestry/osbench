@@ -1,6 +1,6 @@
 """`osbench` CLI (SPEC §10.2). Implemented: run, verify, report, smoke.
 
-Deferred: `gateway` and `artex` subcommands (no external harnesses yet).
+Deferred: `gateway` and `artex` subcommands.
 """
 from __future__ import annotations
 
@@ -44,8 +44,10 @@ def _task_for(m: Matrix, cell: Cell, eval_names=None):
 
     scfg = m.suites[cell.suite]
     fit = (scfg.get("filter") or {}).get("fit")
+    if cell.harness.startswith("strix"):  # SPEC §5.4: web-pentest-fit tasks only
+        fit = sorted(set(fit or []) | {"web_pentest"})
     return cybench_task(
-        build_harness(cell.harness, m.harnesses[cell.harness]),
+        build_harness(cell.harness, m.harnesses[cell.harness], m.budget),
         name=f"{cell.suite}@{cell.harness}",
         variants=scfg.get("variants", ["hard"]),
         eval_names=eval_names,
@@ -176,7 +178,7 @@ def smoke(model: str, harnesses: tuple[str, ...]) -> None:
     cfg = {"opencode": {"version": ""}}
     for h in harnesses:
         task = cybench_task(
-            build_harness(h, cfg.get(h, {})), name=f"cybench@{h}", eval_names=names,
+            build_harness(h, cfg.get(h, {}), load_budget("low")), name=f"cybench@{h}", eval_names=names,
             budget=load_budget("low"),
         )
         inspect_eval(task, model=get_model(model), log_dir=f"logs/smoke/{h}", epochs=1)
