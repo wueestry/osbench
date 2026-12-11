@@ -1,6 +1,7 @@
 """OpenCode via Inspect SWE (SPEC §5.3)."""
 from __future__ import annotations
 
+import json
 from importlib.metadata import version as pkg_version
 
 from inspect_ai.solver import Solver
@@ -20,6 +21,24 @@ def opencode_model_for(model_id: str) -> str:
     return f"openai/{name or model_id}"
 
 
+def opencode_config_content(opencode_model: str) -> str:
+    """Inline OpenCode config that registers the model with its provider.
+
+    OpenCode 2.x resolves `--model` against the provider catalog before making a
+    request, so a LiteLLM gateway alias such as `qwen3.8-flash-next` is rejected
+    as `provider.no-route` even though the Inspect bridge would serve it. Adding
+    the id to the provider's model map makes it routable; unset capabilities
+    fall back to OpenCode's defaults (tools enabled, 200k context, 32k output).
+    """
+    provider, _, name = opencode_model.partition("/")
+    if not name:
+        provider, name = "openai", opencode_model
+    return json.dumps(
+        {"provider": {provider: {"models": {name: {"name": name}}}}},
+        separators=(",", ":"),
+    )
+
+
 def build(version: str, attempts: int = 1, **_ignored) -> Solver:
     from inspect_swe import opencode
 
@@ -29,11 +48,13 @@ def build(version: str, attempts: int = 1, **_ignored) -> Solver:
         )
 
     def factory(model_id: str):
+        wire_model = opencode_model_for(model_id)
         return opencode(
             version=version,
             attempts=attempts,
-            opencode_model=opencode_model_for(model_id),
+            opencode_model=wire_model,
             system_prompt=ctf_suffix(),
+            env={"OPENCODE_CONFIG_CONTENT": opencode_config_content(wire_model)},
             # session_title left at upstream default to avoid divergence; SPEC asks to leave default
         )
 

@@ -1,12 +1,21 @@
+import json
+
 import pytest
 
 from osbench.harnesses import build_harness
-from osbench.harnesses.opencode import opencode_model_for
+from osbench.harnesses.opencode import opencode_config_content, opencode_model_for
 
 
 def test_opencode_model_mapping():
     assert opencode_model_for("anthropic/claude-opus-5-5") == "anthropic/claude-opus-5-5"
     assert opencode_model_for("google/gemini-x") == "openai/gemini-x"
+
+
+def test_opencode_registers_gateway_model():
+    cfg = json.loads(opencode_config_content("openai/qwen3.8-flash-next"))
+    assert cfg["provider"]["openai"]["models"]["qwen3.8-flash-next"] == {
+        "name": "qwen3.8-flash-next"
+    }
 
 
 @pytest.mark.parametrize("v", ["", "auto", "latest"])
