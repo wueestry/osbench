@@ -128,6 +128,13 @@ sandbox: docker
 - **Concurrency:** `max_concurrency.total_samples` caps how many samples run at
   once. Override it per invocation with `-j/--max-concurrency N` on `run` and
   `smoke`. External harnesses add their own per-cell cap (`max_concurrency` on the cell).
+- **Generation settings** (`settings:` per model) go to Inspect's `GenerateConfig`.
+  `react` applies them. OpenCode makes its own requests, so they are recorded as
+  `unverified`. ARTEX calls the model from its LLM profile: only `max_tokens` and
+  `reasoning_effort` have a profile equivalent, and each setting is checked against
+  the profile in use. Whatever is not applied is stored per sample (`deviations`)
+  and shown under "Settings not equalised across harnesses" in the report. The wire
+  format actually used is recorded per sample too (`wire_format`).
 - **Suites** accept `filter: { fit: [web_pentest] }` to select a task subset.
 - Budget tiers set `wall_seconds` (Inspect `time_limit`) and `turns`
   (`message_limit`); `usd` is informational until budget enforcement lands.

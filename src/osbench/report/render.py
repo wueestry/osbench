@@ -92,6 +92,33 @@ def pairwise_display(df: pd.DataFrame) -> pd.DataFrame:
     return p
 
 
+def deviations_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Settings the matrix asked for that a harness did not (or may not) apply."""
+    import json
+
+    if "deviations" not in df:
+        return pd.DataFrame()
+    rows: dict[tuple, int] = {}
+    for h, m, raw in zip(df.harness, df.model, df.deviations):
+        for d in json.loads(raw or "[]"):
+            key = (h, m, d["setting"], str(d["requested"]), d["status"], d["detail"])
+            rows[key] = rows.get(key, 0) + 1
+    cols = ["harness", "model", "setting", "requested", "status", "detail"]
+    return pd.DataFrame([dict(zip(cols, k), samples=n) for k, n in sorted(rows.items())])
+
+
+def settings_table(df: pd.DataFrame) -> pd.DataFrame:
+    import json
+
+    if "generation_settings" not in df:
+        return pd.DataFrame()
+    seen = df.assign(s=df.generation_settings.map(lambda x: x or "{}")).groupby(["model", "s"]).size().reset_index()
+    return pd.DataFrame(
+        [{"model": m, "requested settings": ", ".join(f"{k}={v}" for k, v in json.loads(s).items()) or "provider defaults"}
+         for m, s, _ in seen.itertuples(index=False)]
+    )
+
+
 def exclusion_lines(df: pd.DataFrame) -> list[str]:
     excluded = df[df.outcome.isin(("infra_error", "invalid"))]
     lines = [
@@ -134,6 +161,8 @@ def render_markdown(df: pd.DataFrame, run_id: str) -> str:
         parts += ["### Pairwise comparisons (cells differing in one factor)", _md(pairwise_display(sdf)), ""]
     parts += ["## Robustness (share of samples)", _md(robustness_table(df)), ""]
     parts += ["## Diagnostics", _md(diagnostics_table(df)), ""]
+    parts += ["## Generation settings", _md(settings_table(df)), ""]
+    parts += ["## Settings not equalised across harnesses", _md(deviations_table(df)), ""]
     parts += ["## Exclusions and deviations", *exclusion_lines(df)]
     return "\n".join(parts) + "\n"
 
@@ -168,6 +197,10 @@ def render_html(df: pd.DataFrame, run_id: str) -> str:
     body += [
         "<h2>Robustness (share of samples)</h2>", viz.table_html(robustness_table(df)),
         "<h2>Diagnostics</h2>", viz.table_html(diagnostics_table(df)),
+        "<h2>Generation settings</h2>", viz.table_html(settings_table(df)),
+        "<h2>Settings not equalised across harnesses</h2><p class=note>Requested in the matrix but not applied (or not "
+        "verifiably applied) by the harness. Read cost and solve-rate differences with these in mind.</p>",
+        viz.table_html(deviations_table(df)),
         "<h2>Exclusions and deviations</h2><ul>" + "".join(f"<li>{esc(l[2:])}</li>" for l in exclusion_lines(df)) + "</ul>",
     ]
     return (
