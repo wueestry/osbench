@@ -27,9 +27,10 @@ def build_harness(name: str, cfg: dict[str, Any], budget: "Budget | None" = None
         if "[" in name:  # strix[deep] names its scan mode
             opts["scan_mode"] = name.split("[")[1].rstrip("]")
         return strix.build(budget=budget, **opts)
-    if base == "artex":
+    if base in ("artex", "hermaeus"):  # hermaeus: audited fork, same API
         from osbench.harnesses import artex
 
         opts = {k: v for k, v in cfg.items() if k not in ("kind", "attempts")}
+        opts.setdefault("flavor", base)
         return artex.build(budget=budget, **opts)
     raise ValueError(f"unknown or not-yet-implemented harness {name!r}")

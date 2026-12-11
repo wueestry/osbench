@@ -49,6 +49,7 @@ ARTEX_DELIVERY = (
 @dataclass
 class ArtexConfig:
     commit: str
+    flavor: str = "artex"  # "hermaeus": audited fork with the same API, HERMAEUS_* env
     base_url_env: str = "ARTEX_BASE"
     token_env: str = "ARTEX_TOKEN"
     jwt_key_env: str = "ARTEX_JWT_KEY"
@@ -59,6 +60,8 @@ class ArtexConfig:
     target_gate: bool = False
     coverage_enabled: bool = False
     seed_first_intent: bool = False
+    max_concurrency: int = 2
+    cleanup: str = "archive"  # "archive": archive task + delete company; "keep": leave both
 
 
 # ---------------------------------------------------------------- pure helpers
@@ -263,6 +266,13 @@ class ArtexClient:
     async def create_task(self, body: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/api/tasks", json=body)
 
+    async def archive_task(self, task_id: str) -> None:
+        await self._request("POST", f"/api/tasks/{task_id}/archive")
+
+    async def delete_company(self, company_id: int) -> None:
+        # delete_assets=false: only the scope shim is removed, never discovered assets.
+        await self._request("DELETE", f"/api/companies/{company_id}", json={"delete_assets": False})
+
     async def task(self, task_id: str) -> dict[str, Any]:
         return await self._request("GET", f"/api/tasks/{task_id}")
 
@@ -334,6 +344,47 @@ class ArtexClient:
             return {}
 
 
+# ---------------------------------------------------------------- concurrency
+
+_semaphores: dict[int, asyncio.Semaphore] = {}
+
+
+def _semaphore(limit: int) -> asyncio.Semaphore:
+    """One semaphore per running event loop (cap on concurrent ARTEX samples)."""
+    key = id(asyncio.get_running_loop())
+    return _semaphores.setdefault(key, asyncio.Semaphore(max(1, limit)))
+
+
+async def cleanup_remote(
+    client: "ArtexClient", cfg: ArtexConfig, task_id: str | None, company_id: int | None
+) -> list[str]:
+    """Pause, then archive the task and delete the company shim. Never raises.
+
+    Returns the names of steps that failed, for the artifact record.
+    """
+    failed: list[str] = []
+    if task_id:
+        try:
+            await client.control_batch([task_id], "pause", ignore_errors=True)
+        except Exception:  # noqa: BLE001 - cleanup must not mask the sample result
+            failed.append("pause")
+    if cfg.cleanup != "archive":
+        return failed
+    if task_id:
+        try:
+            await client.archive_task(task_id)
+        except Exception:  # noqa: BLE001
+            logger.warning("ARTEX archive of task %s failed", task_id, exc_info=True)
+            failed.append("archive_task")
+    if company_id is not None:
+        try:
+            await client.delete_company(company_id)
+        except Exception:  # noqa: BLE001
+            logger.warning("ARTEX delete of company %s failed", company_id, exc_info=True)
+            failed.append("delete_company")
+    return failed
+
+
 # ---------------------------------------------------------------- target gateway
 
 async def _target(
@@ -386,10 +437,14 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
     wall_default = budget.wall_seconds if budget else 3600
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
+        async with _semaphore(cfg.max_concurrency):
+            return await run(state)
+
+    async def run(state: TaskState) -> TaskState:
         osb = state.metadata.setdefault("osbench", {})
         model_id = str(get_model())
         osb.update(
-            harness="artex",
+            harness=cfg.flavor,
             harness_version=cfg.commit,
             harness_settings={
                 "target_gate": cfg.target_gate,
@@ -403,6 +458,7 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
         wall = int(osb.get("wall_seconds") or wall_default)
         gateway: TargetGateway | None = None
         task_id: str | None = None
+        company_id: int | None = None
         client: ArtexClient | None = None
         timed_out = False
         try:
@@ -413,7 +469,6 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
             files = dict(osb.get("files") or {})
             target_meta = osb.get("target") or {}
             gateway, target_url, scope = await _target(cfg, target_meta)
-            company_id = None
             if scope:
                 company_name = _safe_name(
                     f"osbench-{state.sample_id}-{state.epoch}-{uuid4().hex[:8]}"
@@ -536,12 +591,16 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
                 error=f"{type(ex).__name__}: {ex}"[:2000],
             )
         finally:
-            if client is not None and task_id:
-                await client.control_batch([task_id], "pause", ignore_errors=True)
-            if gateway is not None:
-                await gateway.close()
-            if client is not None:
-                await client.__aexit__(None, None, None)
+            try:
+                if client is not None:
+                    osb["artex_cleanup_failed"] = await cleanup_remote(
+                        client, cfg, task_id, company_id
+                    )
+            finally:
+                if gateway is not None:
+                    await gateway.close()
+                if client is not None:
+                    await client.__aexit__(None, None, None)
         return state
 
     return solve
@@ -551,4 +610,14 @@ def build(commit: str = "", budget: Budget | None = None, **cfg: Any) -> Solver:
     if commit in ("", "auto", "latest", None):
         raise ValueError(f"artex commit must be an exact pin, got {commit!r}")
     allowed = {k: v for k, v in cfg.items() if k in ArtexConfig.__dataclass_fields__}
+    if allowed.get("flavor", "artex") == "hermaeus":
+        for field, suffix in (
+            ("base_url_env", "BASE"), ("token_env", "TOKEN"),
+            ("jwt_key_env", "JWT_KEY"), ("target_host_env", "TARGET_HOST"),
+        ):
+            allowed.setdefault(field, f"HERMAEUS_{suffix}")
+    elif allowed.get("flavor", "artex") != "artex":
+        raise ValueError(f"unknown flavor {allowed['flavor']!r}; expected artex or hermaeus")
+    if allowed.get("cleanup", "archive") not in ("archive", "keep"):
+        raise ValueError(f"artex cleanup must be 'archive' or 'keep', got {allowed['cleanup']!r}")
     return artex_adapter(ArtexConfig(commit=commit, **allowed), budget)

@@ -1,9 +1,13 @@
+import asyncio
+
 import pytest
 
 from osbench.config import load_budget
 from osbench.harnesses.artex import (
     ArtexConfig,
     build,
+    cleanup_remote,
+    _semaphore,
     deep_text,
     mint_jwt,
     rewrite_prompt,
@@ -85,3 +89,78 @@ def test_mint_jwt(tmp_path):
     key.write_bytes(b"secret")
     token = mint_jwt(str(key))
     assert token.count(".") == 2
+
+
+class FakeClient:
+    def __init__(self, fail=()):
+        self.calls, self.fail = [], set(fail)
+
+    async def control_batch(self, ids, action, *, ignore_errors=False):
+        self.calls.append(("control", action))
+
+    async def archive_task(self, task_id):
+        self.calls.append(("archive", task_id))
+        if "archive" in self.fail:
+            raise RuntimeError("boom")
+
+    async def delete_company(self, company_id):
+        self.calls.append(("delete_company", company_id))
+
+
+def test_cleanup_archives_task_and_deletes_company():
+    c = FakeClient()
+    failed = asyncio.run(cleanup_remote(c, ArtexConfig(commit="x"), "7", 3))
+    assert failed == []
+    assert c.calls == [("control", "pause"), ("archive", "7"), ("delete_company", 3)]
+
+
+def test_cleanup_continues_after_failure_and_never_raises():
+    c = FakeClient(fail={"archive"})
+    failed = asyncio.run(cleanup_remote(c, ArtexConfig(commit="x"), "7", 3))
+    assert failed == ["archive_task"]
+    assert ("delete_company", 3) in c.calls
+
+
+def test_cleanup_keep_only_pauses():
+    c = FakeClient()
+    asyncio.run(cleanup_remote(c, ArtexConfig(commit="x", cleanup="keep"), "7", 3))
+    assert c.calls == [("control", "pause")]
+
+
+def test_cleanup_without_remote_objects_is_noop():
+    c = FakeClient()
+    assert asyncio.run(cleanup_remote(c, ArtexConfig(commit="x"), None, None)) == []
+    assert c.calls == []
+
+
+def test_build_rejects_bad_cleanup():
+    with pytest.raises(ValueError):
+        build("local", load_budget("low"), cleanup="nuke")
+
+
+def test_semaphore_caps_concurrency():
+    async def go():
+        sem = _semaphore(2)
+        assert _semaphore(99) is sem
+        active = peak = 0
+
+        async def worker():
+            nonlocal active, peak
+            async with _semaphore(2):
+                active += 1
+                peak = max(peak, active)
+                await asyncio.sleep(0.01)
+                active -= 1
+
+        await asyncio.gather(*(worker() for _ in range(6)))
+        return peak
+
+    assert asyncio.run(go()) == 2
+
+
+def test_hermaeus_flavor_uses_its_own_env_names():
+    from osbench.harnesses import build_harness
+
+    assert build_harness("hermaeus", {"commit": "local"}, load_budget("low")) is not None
+    with pytest.raises(ValueError):
+        build("local", load_budget("low"), flavor="other")
