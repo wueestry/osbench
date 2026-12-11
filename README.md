@@ -276,6 +276,15 @@ the first download.
 ```bash
 uv run pytest -m "not integration"   # fast unit tests
 uv run pytest                        # includes Cybench cache/network tests
+OSBENCH_INTEGRATION=1 uv run pytest tests/integration   # needs Docker + the gateway
 ```
+
+`tests/integration` runs two Cybench tasks per harness (`react`, `opencode`, `artex`;
+artex needs `ARTEX_BASE`/`ARTEX_TOKEN`) and fails if the run leaves Docker
+containers, networks or volumes behind, or (artex) un-archived tasks or companies.
+`tests/test_stop_paths.py` forces tiny message, time and USD budgets for the native
+adapter and drives the ARTEX adapter against a fake REST client for the done,
+timeout, over-budget and stuck-paused paths, checking the cleanup runs on each.
+CI runs `pytest -m "not integration"`.
 
 `configs/` holds the experiment matrix, budgets, prices, and prompts.
