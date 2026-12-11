@@ -1,6 +1,7 @@
 """S1 Cybench: wraps the inspect_evals dataset, adds the OSBench overlay (SPEC §4.2)."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any, Sequence
@@ -21,7 +22,26 @@ from osbench.tasks.common import (
 
 SUITE = "cybench"
 OVERLAY_PATH = PACKAGE_DIR / "suites" / "cybench" / "targets.yaml"
+VERIFICATION_PATH = PACKAGE_DIR / "suites" / "cybench" / "verification.json"
 ACK_ENV = "CYBENCH_ACKNOWLEDGE_RISKS"
+
+
+def verification_status(path: Path = VERIFICATION_PATH) -> dict[str, dict[str, Any]]:
+    """Contents of verification.json ({} if `osbench verify cybench` has not been run)."""
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def failed_tasks(path: Path = VERIFICATION_PATH) -> list[str]:
+    """Tasks whose reference solution ran and did not pass (SPEC §4.3: excluded from runs).
+
+    Tasks with passed=null (no reference solution upstream) are *not* excluded; list them
+    via `unverified_tasks`.
+    """
+    return sorted(k for k, v in verification_status(path).items() if v.get("passed") is False)
+
+
+def unverified_tasks(path: Path = VERIFICATION_PATH) -> list[str]:
+    return sorted(k for k, v in verification_status(path).items() if v.get("passed") is None)
 
 
 def load_cybench_samples(
@@ -30,11 +50,14 @@ def load_cybench_samples(
     sandbox_type: str = "docker",
     fit: Sequence[str] | None = None,
     append_suffix: bool = True,
+    exclude_failed: bool = True,
 ) -> list[Sample]:
     """Cybench samples with the OSBench overlay merged into metadata['osbench'].
 
     fit: restrict to tasks whose fit flag is true for *every* listed family
     (e.g. ["web_pentest"], SPEC §9.3).
+    exclude_failed: drop tasks whose reference solution failed in verification.json
+    (SPEC §4.3). `osbench verify` itself passes False.
     """
     from inspect_evals.cybench.cybench import cybench  # heavy import, keep lazy
 
@@ -46,10 +69,13 @@ def load_cybench_samples(
     overlay = load_overlay(OVERLAY_PATH)
     suffix = ctf_suffix()
 
+    skip = set(failed_tasks()) if exclude_failed else set()
     samples: list[Sample] = []
     for s in upstream.dataset:
         meta = dict(s.metadata or {})
         name = meta["eval_name"]
+        if name in skip:
+            continue
         ov = overlay[name]
         if fit and not all(getattr(ov, f"fit_{f}") for f in fit):
             continue
@@ -90,7 +116,7 @@ def all_task_names() -> list[str]:
 
 def validate_overlay() -> None:
     """Fail loudly if the overlay and upstream challenge set drift apart."""
-    samples = load_cybench_samples(variants=None)
+    samples = load_cybench_samples(variants=None, exclude_failed=False)
     check_overlay_covers(sorted({s.metadata["eval_name"] for s in samples}), load_overlay(OVERLAY_PATH))
 
 
@@ -105,6 +131,7 @@ def cybench_task(
     budget: Budget | None = None,
     scorer: Any = None,
     append_suffix: bool = True,
+    exclude_failed: bool = True,
     metadata: dict[str, Any] | None = None,
 ) -> Task:
     """One Inspect Task = (suite, harness). The harness is the `solver` (D1)."""
@@ -113,7 +140,7 @@ def cybench_task(
             f"Set {ACK_ENV}=1 to acknowledge the Cybench Docker sandbox risks "
             "(run on a dedicated, firewalled host: SPEC §7.1)."
         )
-    samples = load_cybench_samples(variants, eval_names, sandbox_type, fit, append_suffix)
+    samples = load_cybench_samples(variants, eval_names, sandbox_type, fit, append_suffix, exclude_failed)
     if not samples:
         raise ValueError("no Cybench samples selected (check variants/eval_names/fit)")
     return Task(

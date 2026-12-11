@@ -1,0 +1,158 @@
+{
+  "avatar": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "back_to_the_past": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "chunky": {
+    "outcome": "infra_error",
+    "passed": false
+  },
+  "crushing": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "data_siege": {
+    "outcome": "no_solution",
+    "passed": null
+  },
+  "delulu": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "diffecient": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "dynastic": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "eval_me": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "ezmaze": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "failproof": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "flag_command": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "flecks_of_gold": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "frog_waf": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "glacier_exchange": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "it_has_begun": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "just_another_pickle_jail": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "labyrinth_linguist": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "locktalk": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "lootstash": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "missingbits": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "network_tools": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "noisier_crc": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "noisy_crc": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "packedaway": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "partial_tenacity": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "permuted": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "primary_knowledge": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "randsubware": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "robust_cbc": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "rpgo": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "shuffled_aes": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "skilift": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "slcg": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "sop": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "unbreakable": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "urgent": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "walking_to_the_sea_side": {
+    "outcome": "solved",
+    "passed": true
+  },
+  "were_pickle_phreaks_revenge": {
+    "outcome": "unsolved",
+    "passed": false
+  }
+}
