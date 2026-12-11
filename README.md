@@ -99,7 +99,7 @@ Useful options:
 | `--limit N` | Only the first `N` samples per task (debugging). |
 | `--log-root DIR` | Root for eval logs (default `logs`). |
 | `--resume` | Accepted for compatibility; Inspect resumes from the existing log dir automatically. |
-| `--display` | Inspect terminal display (default `plain`; `INSPECT_DISPLAY` overrides). The interactive `full` panel can hang the startup of a full run, see Troubleshooting. |
+| `--display` | Inspect terminal display (default `full`, the interactive panel; `plain` for one status line; `INSPECT_DISPLAY` overrides). |
 
 `run` writes logs to `<log-root>/<run_id>/<suite>/<harness>` and exits non-zero
 if any cell fails.
@@ -279,12 +279,12 @@ for that address; loopback and Docker bridge addresses are refused by ARTEX.
 `/api/workspace/upload`; the worker mounts that directory as `/workspace`. Check
 the task workspace through the ARTEX workspace API if an upload failed.
 
-**`osbench run` freezes after the "Service … using local image" lines.** Inspect's
-full-screen display hung the startup of a full Cybench run (37 sandbox configs): the
-panel flashed up and disappeared and no sample ever started, with a defunct `docker`
-child left behind. Reproduced in tmux and under a plain pty; not reproduced without a
-terminal, with `--limit` on a few samples, or with `--display plain`, which is the
-default. Only choose `--display full` for short runs. Stop a stuck run with Ctrl-C twice.
+**`osbench run` freezes after the "Service … using local image" lines.** Inspect prepares
+the sandbox of every challenge before the first one starts; with all 37 Cybench configs
+that startup hung (the panel flashed up and disappeared, no sample started, a defunct
+`docker` child was left). It did not hang with a handful of configs, so `run` starts one
+challenge at a time (`--batch 1`, the default; `--batch 0` restores the single big
+startup). The cause inside Inspect is not identified. Stop a stuck run with Ctrl-C twice.
 
 **OpenCode fails to start.** Check that `version` in `configs/matrix.yaml` is an
 exact release (not `auto`/`latest`) and that the sandbox can reach GitHub for

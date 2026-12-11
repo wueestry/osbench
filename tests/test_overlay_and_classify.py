@@ -88,8 +88,8 @@ def test_cli_max_concurrency_overrides_matrix(tmp_path):
         effective_max_samples(0, m)
 
 
-def test_display_defaults_to_plain_and_is_passed_through(tmp_path, monkeypatch):
-    """The full-screen display hangs a full run's startup, so `run` defaults to plain."""
+def test_display_defaults_to_full_and_is_passed_through(tmp_path, monkeypatch):
+    """`run` defaults to Inspect's full display; --display and INSPECT_DISPLAY override it."""
     from click.testing import CliRunner
     import osbench.hardening as h
     from osbench.cli import DISPLAYS, main
@@ -104,7 +104,7 @@ def test_display_defaults_to_plain_and_is_passed_through(tmp_path, monkeypatch):
     m.write_text("run_id: r\nsuites: {cybench: {}}\nmodels: [{id: mockllm/model}]\n"
                  "harnesses: {react: {kind: native}}\n")
     args = ["run", str(m), "--log-root", str(tmp_path), "--allow-unpriced", "--limit", "1"]
-    assert CliRunner().invoke(main, args).exit_code == 0 and seen["display"] == "plain"
-    assert CliRunner().invoke(main, [*args, "--display", "rich"]).exit_code == 0 and seen["display"] == "rich"
+    assert CliRunner().invoke(main, args).exit_code == 0 and seen["display"] == "full"
+    assert CliRunner().invoke(main, [*args, "--display", "plain"]).exit_code == 0 and seen["display"] == "plain"
     assert CliRunner().invoke(main, args, env={"INSPECT_DISPLAY": "log"}).exit_code == 0 and seen["display"] == "log"
     assert "plain" in DISPLAYS and "full" in DISPLAYS

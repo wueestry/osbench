@@ -1,8 +1,7 @@
 """Terminal progress line for `osbench run`.
 
-Inspect's `plain` display (the default, see `cli.display_option`) redraws one status line in
-place, which is invisible when output is piped or the terminal does not repaint, so a long
-run looks hung. This prints a plain line whenever a sample finishes and a heartbeat every
+Inspect's `plain` display redraws one status line in place, which is invisible when output
+is piped or the terminal does not repaint, so a long run can look hung. This prints a plain line whenever a sample finishes and a heartbeat every
 `HEARTBEAT` seconds while samples run:
 
     [osbench 00:12:40] 14/111 samples done (5 solved, 1 errors), 8 running, $0.21
@@ -110,7 +109,12 @@ class ProgressHooks(Hooks):
         if _progress is not None:
             ds, cfg = data.spec.dataset, data.spec.config
             n = ds.samples or 0
-            _progress.add_task(data.eval_id, min(n, cfg.limit) if isinstance(cfg.limit, int) else n, cfg.epochs or 1)
+            lim = cfg.limit
+            if isinstance(lim, tuple):  # (start, end) slice, as osbench's --batch passes
+                n = max(0, min(n, lim[1]) - lim[0])
+            elif isinstance(lim, int):
+                n = min(n, lim)
+            _progress.add_task(data.eval_id, n, cfg.epochs or 1)
 
     async def on_sample_start(self, data: SampleStart) -> None:
         if _progress is not None:
