@@ -13,6 +13,7 @@ dependencies = [
     "inspect-evals>=0.30.0",
     "inspect-swe>=0.3.5",
     "numpy>=2.5.5",
+    "openai>=3.66.0",
     "pandas>=3.1.2",
     "pyarrow>=26.0.1",
     "pyyaml>=6.0.4",

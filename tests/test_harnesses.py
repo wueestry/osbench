@@ -18,7 +18,7 @@ def test_opencode_requires_pin(v):
 def test_builds():
     assert build_harness("react", {}) is not None
     assert build_harness("react@3", {}) is not None
-    assert build_harness("opencode", {"version": "1.18.15"}) is not None
+    assert build_harness("opencode", {"version": "2.4.2"}) is not None
     from osbench.config import load_budget
 
     assert build_harness("strix", {"version": "0.1"}, load_budget("low")) is not None
