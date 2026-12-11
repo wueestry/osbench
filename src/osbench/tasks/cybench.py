@@ -156,5 +156,6 @@ def cybench_task(
         name=name,
         time_limit=budget.wall_seconds if budget else None,
         message_limit=budget.turns * 2 if budget else None,
+        cost_limit=budget.usd if budget else None,
         metadata=metadata or {},
     )

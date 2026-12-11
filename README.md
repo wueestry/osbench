@@ -5,8 +5,7 @@ different agent harnesses so the harness is the only variable.
 
 Current scope: **Cybench suite**, **native harnesses** (`react`, OpenCode v2),
 and an external **ARTEX** adapter. Deferred: gateway
-virtual keys and `--max-budget` enforcement (USD tiers currently only feed the
-`--dry-run` estimate).
+virtual keys.
 
 ## Requirements
 
@@ -129,8 +128,12 @@ sandbox: docker
   once. Override it per invocation with `-j/--max-concurrency N` on `run` and
   `smoke`. External harnesses add their own per-cell cap (`max_concurrency` on the cell).
 - **Suites** accept `filter: { fit: [web_pentest] }` to select a task subset.
-- Budget tiers set `wall_seconds` (Inspect `time_limit`) and `turns`
-  (`message_limit`); `usd` is informational until budget enforcement lands.
+- Budget tiers set `wall_seconds` (Inspect `time_limit`), `turns` (`message_limit`)
+  and `usd` (Inspect `cost_limit`; ARTEX is checked against its reported tokens
+  every poll). A sample that hits a limit is `budget_exhausted` with `stop_reason`
+  `usd`, `turns` or `tokens`. `osbench run` refuses models with no price in
+  `configs/prices.yaml` (their USD budget cannot be enforced) unless you pass
+  `--allow-unpriced`. The ARTEX check can overshoot by one poll interval.
 
 Fill `configs/prices.yaml` with real per-million-token prices before reporting
 costs. Models missing from that table report `cost_usd = null`.
