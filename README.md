@@ -117,7 +117,7 @@ models:
 harnesses:
   react:    { kind: native,   attempts: 1 }
   opencode: { kind: native,   attempts: 1, version: "2.4.2" }
-  artex:    { kind: external, commit: "local", llm_profile_ids: [1] }
+  artex:    { kind: external, commit: "local", llm_profile_ids: [1], max_concurrency: 2 }
   strix:    { kind: external, version: "0.0.0-REPLACE", scan_mode: standard }
 max_concurrency: { total_samples: 8 }
 sandbox: docker
@@ -166,9 +166,18 @@ For each sample the adapter:
 5. Maps `GET /api/tasks/{id}/outcome` tokens and tool calls, and writes an
    artifact log under `logs/artifacts/artex/`.
 
+Hermaeus, the audited fork with the same API, runs through the same adapter: name
+the matrix cell `hermaeus` (e.g. `hermaeus: { kind: external, commit: "local" }`)
+and set `HERMAEUS_BASE`, `HERMAEUS_TOKEN` or `HERMAEUS_JWT_KEY`, and
+`HERMAEUS_TARGET_HOST` instead of the `ARTEX_*` variables.
+
 `commit` is a provenance pin, not a downloaded binary. `llm_profile_ids`
-selects ARTEX's profile chain. Tasks and companies are left in ARTEX for audit;
-the adapter does not archive or delete them.
+selects ARTEX's profile chain. `max_concurrency` (default 2) caps simultaneous
+ARTEX samples. After each sample the adapter pauses the task, archives it
+(`POST /api/tasks/{id}/archive`, data stays restorable) and deletes the scope
+company with `delete_assets: false`; failed steps are listed in the sample
+metadata as `artex_cleanup_failed`. Set `cleanup: keep` to only pause and leave
+tasks and companies in ARTEX for inspection.
 
 ## Suite verification
 
