@@ -1,6 +1,8 @@
 """Inspect .eval logs -> results rows and outcome classification."""
 from __future__ import annotations
 
+from collections.abc import Iterable
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +44,65 @@ def cost_usd(usage: dict[str, int], price: dict[str, float] | None) -> float | N
         + usage["cache_read"] * price.get("cache_read", 0)
         + usage["cache_write"] * price.get("cache_write", 0)
     ) / 1e6
+
+
+def first_flag_seconds(
+    start: datetime | str | None, flag: str, items: Iterable[tuple[datetime | str | None, str]]
+) -> float | None:
+    """Seconds from `start` to the earliest timestamped text containing the flag."""
+    from osbench.scoring.flag import contains_flag
+
+    t0 = _as_dt(start)
+    if t0 is None or not flag:
+        return None
+    hits = [
+        t for ts, text in items
+        if text and (t := _as_dt(ts)) is not None and contains_flag(flag, [text])
+    ]
+    return max(0.0, (min(hits) - t0).total_seconds()) if hits else None
+
+
+def _as_dt(value: datetime | str | None) -> datetime | None:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str) and value:
+        try:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return None
+
+
+def time_to_flag(sample: EvalSample, osb: dict[str, Any]) -> float | None:
+    """When the flag first appeared, for samples that reported it.
+
+    Native harnesses: the earliest tool result or model output in the transcript that
+    contains the flag. External harnesses: the earliest recorded finding (its `ts`) that
+    contains it. Gateway-log based timing for external harnesses is not implemented.
+    """
+    flag = sample.target if isinstance(sample.target, str) else "".join(sample.target or [])
+    items: list[tuple[Any, str]] = []
+    for e in sample.events or []:
+        kind = getattr(e, "event", "")
+        if kind == "tool":
+            items.append((e.timestamp, str(getattr(e, "result", "") or "")))
+        elif kind == "model":
+            out = getattr(e, "output", None)
+            items.append((e.timestamp, (out.completion if out is not None else "") or ""))
+    for f in osb.get("findings", []) or []:
+        items.append((f.get("ts"), deep_text(f)))
+    return first_flag_seconds(sample.started_at, flag, items)
+
+
+def deep_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return " ".join(deep_text(v) for v in value.values())
+    if isinstance(value, list):
+        return " ".join(deep_text(v) for v in value)
+    return ""
 
 
 def _usage_totals(sample: EvalSample) -> tuple[dict[str, int], int]:
@@ -104,7 +165,7 @@ def sample_row(log: EvalLog, sample: EvalSample, run_id: str, config_hash: str,
         "tool_calls": osb.get("tool_calls") if osb.get("tool_calls") is not None else n_tools,
         "findings_count": len(osb.get("findings", [])),
         "decoy_hits": 0,
-        "time_to_flag_seconds": None,
+        "time_to_flag_seconds": time_to_flag(sample, osb) if solved else None,
         "inspect_log": log.location,
         "artifacts_path": osb.get("artifacts_path"),
         "started_at": sample.started_at,
