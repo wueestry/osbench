@@ -30,7 +30,7 @@ from inspect_ai.model import ModelOutput, get_model
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
-from osbench.config import Budget
+from osbench.config import Budget, load_prices
 from osbench.harnesses.base import InfraError, Status, Usage
 from osbench.net.docker_net import container_ip_any, resolve_service_container
 from osbench.net.target_gateway import TargetGateway, start_gateway
@@ -115,8 +115,24 @@ def _token(cfg: ArtexConfig) -> str:
     return mint_jwt(key_path)
 
 
-def task_status(raw: str, *, timed_out: bool = False) -> Status:
+def outcome_cost(outcome: dict[str, Any], price: dict[str, float] | None) -> float | None:
+    """USD spent so far according to the server's outcome tokens, or None without a price."""
+    if not price:
+        return None
+    from osbench.report.aggregate import cost_usd
+
+    u = usage_from_outcome(outcome)
+    return cost_usd(
+        {"input": u.input_tokens, "output": u.output_tokens,
+         "cache_read": u.cache_read_tokens, "cache_write": u.cache_write_tokens},
+        price,
+    )
+
+
+def task_status(raw: str, *, timed_out: bool = False, over_budget: bool = False) -> Status:
     status = (raw or "").lower()
+    if over_budget:
+        return "budget_exhausted"
     if timed_out:
         return "timeout"
     if status == "done":
@@ -499,6 +515,10 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
         company_id: int | None = None
         client: ArtexClient | None = None
         timed_out = False
+        over_budget = False
+        usd_cap = budget.usd if budget else None
+        price = load_prices().get(model_id)
+        osb["usd_budget_enforced"] = bool(usd_cap and price)
         try:
             client = ArtexClient(cfg)
             health = await client.preflight()
@@ -574,6 +594,15 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
                         )
                 else:
                     paused_since = None
+                if usd_cap and price:
+                    spent = outcome_cost(await client.outcome(task_id), price)
+                    if spent is not None and spent >= usd_cap:
+                        over_budget = True
+                        raw_status = "budget_exhausted"
+                        osb["stop_reason"] = "usd"
+                        await client.control_batch([task_id], "pause", ignore_errors=True)
+                        current = await client.task(task_id)
+                        break
                 await asyncio.sleep(cfg.poll_seconds)
             else:
                 timed_out = True
@@ -591,7 +620,7 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
             )[:MAX_TEXT]
             usage = usage_from_outcome(outcome)
             tool_calls = tool_calls_from_outcome(outcome)
-            status = task_status(raw_status, timed_out=timed_out)
+            status = task_status(raw_status, timed_out=timed_out, over_budget=over_budget)
 
             scratch = (
                 Path(os.environ.get("OSBENCH_ARTIFACT_ROOT", "logs"))

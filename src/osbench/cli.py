@@ -110,9 +110,13 @@ def effective_max_samples(cli_value: int | None, m: Matrix) -> int | None:
     "--max-concurrency", "-j", type=int, default=None,
     help="Samples (problems) run at the same time; overrides matrix max_concurrency.total_samples.",
 )
+@click.option(
+    "--allow-unpriced", is_flag=True,
+    help="Run models that have no price in configs/prices.yaml; their USD budget is NOT enforced.",
+)
 def run(
     matrix_path: Path, dry_run: bool, cells: tuple[str, ...], resume: bool, limit: int | None,
-    log_root: Path, max_concurrency: int | None,
+    log_root: Path, max_concurrency: int | None, allow_unpriced: bool,
 ) -> None:
     """Expand the matrix into Inspect eval-sets and run them."""
     m = load_matrix(matrix_path)
@@ -129,11 +133,20 @@ def run(
             total_samples += n
             total_cost += n * m.budget.usd
             click.echo(f"{c.suite}/{c.harness}: {len(task.dataset)} tasks x {m.epochs} epochs x {len(m.models)} models = {n} samples")
-        click.echo(f"TOTAL {total_samples} samples; worst-case cost ${total_cost:,.0f} (samples x tier usd; not enforced yet)")
+        click.echo(f"TOTAL {total_samples} samples; worst-case cost ${total_cost:,.0f} (samples x tier usd, the per-sample cap)")
         return
 
     from inspect_ai import eval_set
 
+    from osbench.config import register_model_costs, unpriced_models
+
+    unpriced = unpriced_models([x["id"] for x in m.models])
+    if unpriced and not allow_unpriced:
+        raise click.ClickException(
+            f"no price in configs/prices.yaml for {', '.join(unpriced)}: the USD budget cannot be "
+            "enforced. Add prices or pass --allow-unpriced."
+        )
+    register_model_costs()
     models = _models(m)
     failed = False
     for c in todo:
@@ -218,10 +231,11 @@ def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None) -
     from inspect_ai import eval as inspect_eval
     from inspect_ai.model import get_model
 
-    from osbench.config import load_budget
+    from osbench.config import load_budget, register_model_costs
     from osbench.harnesses import build_harness
     from osbench.tasks.cybench import cybench_task
 
+    register_model_costs()
     names = ["dynastic", "back_to_the_past"]  # one files-only, one web target
     matrix = load_matrix(CONFIG_DIR / "matrix.yaml")
     max_samples = max_concurrency if max_concurrency is None else effective_max_samples(max_concurrency, matrix)

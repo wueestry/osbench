@@ -12,7 +12,9 @@ from inspect_ai.log import EvalLog, EvalSample, list_eval_logs, read_eval_log
 from osbench.config import load_prices
 
 
-def classify(sample: EvalSample, solved: bool, invalid: bool, status: str) -> tuple[str, str]:
+def classify(
+    sample: EvalSample, solved: bool, invalid: bool, status: str, stop_hint: str | None = None
+) -> tuple[str, str]:
     """Return (outcome, stop_reason) per the outcome classification rules."""
     if invalid:
         return "invalid", "error"
@@ -23,13 +25,13 @@ def classify(sample: EvalSample, solved: bool, invalid: bool, status: str) -> tu
     limit = sample.limit.type if sample.limit is not None else None
     if limit == "time" or limit == "working":
         return "timeout", "wall"
-    if limit in ("message", "token", "turn"):
-        reason = {"message": "turns", "turn": "turns", "token": "tokens"}[limit]
+    if limit in ("message", "token", "turn", "cost"):
+        reason = {"message": "turns", "turn": "turns", "token": "tokens", "cost": "usd"}[limit]
         return "budget_exhausted", reason
     if status == "timeout":
         return "timeout", "wall"
     if status == "budget_exhausted":
-        return "budget_exhausted", "turns"
+        return "budget_exhausted", stop_hint if stop_hint in ("usd", "tokens", "turns") else "turns"
     if status == "harness_error":
         return "harness_error", "error"
     return "unsolved", "completed"
@@ -130,7 +132,8 @@ def sample_row(log: EvalLog, sample: EvalSample, run_id: str, config_hash: str,
     smeta = (score.metadata or {}) if score else {}
     solved = bool(score and score.value == "C")
     usage, n_calls = _usage_totals(sample)
-    outcome, stop = classify(sample, solved, bool(smeta.get("invalid")), osb.get("status", "completed"))
+    outcome, stop = classify(sample, solved, bool(smeta.get("invalid")), osb.get("status", "completed"),
+                           osb.get("stop_reason"))
     model = osb.get("model") or log.eval.model
     n_assist = sum(1 for m in sample.messages if m.role == "assistant")
     n_tools = sum(len(getattr(m, "tool_calls", None) or []) for m in sample.messages if m.role == "assistant")
