@@ -60,6 +60,11 @@ def render_markdown(df: pd.DataFrame, run_id: str) -> str:
     parts += ["## Robustness (share of samples)", _md(robustness_table(df)), ""]
     parts += ["## Diagnostics", _md(diagnostics_table(df)), ""]
     parts += ["## Exclusions and deviations", f"- infra_error/invalid samples excluded from rates: {len(excluded)}"]
+    from osbench.tasks.cybench import failed_tasks, unverified_tasks
+
+    if "cybench" in set(df.suite):
+        parts.append(f"- cybench tasks excluded (failed verification): {', '.join(failed_tasks()) or 'none'}")
+        parts.append(f"- cybench tasks with no reference solution (not verified): {', '.join(unverified_tasks()) or 'none'}")
     for col in ("harness_version", "prompt_hash"):
         parts.append(f"- {col}: {', '.join(sorted(map(str, df[col].dropna().unique())))}")
     return "\n".join(parts) + "\n"

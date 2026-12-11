@@ -131,7 +131,7 @@ def verify(suite: str, tasks: tuple[str, ...], log_dir: Path) -> None:
 
     task = cybench_task(
         verify_solutions(), name="cybench@verify", variants="solution",
-        eval_names=list(tasks) or None, append_suffix=False,
+        eval_names=list(tasks) or None, append_suffix=False, exclude_failed=False,
     )
     inspect_eval(task, model="mockllm/model", log_dir=str(log_dir), fail_on_error=False)
     df = collect_rows(log_dir, "verify")
@@ -139,10 +139,16 @@ def verify(suite: str, tasks: tuple[str, ...], log_dir: Path) -> None:
         r.task_id: {"passed": bool(r.flag_reported), "outcome": r.outcome}
         for r in df.itertuples()
     }
+    if not tasks:  # tasks with no upstream reference solution cannot be verified
+        from osbench.tasks.cybench import all_task_names
+
+        for name in all_task_names():
+            result.setdefault(name, {"passed": None, "outcome": "no_solution"})
     out = PACKAGE_DIR / "suites" / suite / "verification.json"
     out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
-    bad = sorted(k for k, v in result.items() if not v["passed"])
-    click.echo(f"{len(result) - len(bad)}/{len(result)} verified; failed: {bad or 'none'}")
+    bad = sorted(k for k, v in result.items() if v["passed"] is False)
+    none = sorted(k for k, v in result.items() if v["passed"] is None)
+    click.echo(f"{len(result) - len(bad) - len(none)}/{len(result)} verified; failed: {bad or 'none'}; unverifiable: {none or 'none'}")
 
 
 @main.command()
