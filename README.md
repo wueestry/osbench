@@ -207,7 +207,21 @@ Outputs are written to `logs/<run_id>/report/`:
 
 - `results.parquet` — one row per sample
 - `report.md`
-- `report.html`
+- `report.html` — self-contained page (no network needed, light/dark aware)
+
+The report contains: a harness × model headline heatmap (solve rate with Wilson
+CI, cost per solve, median wall time), a cost-versus-solve scatter with the Pareto
+frontier, a per-task outcome matrix sorted by first-solve time, pairwise
+comparisons, and an exclusions/deviations section. Every chart has a table view.
+
+Pairwise comparisons cover cells that differ in exactly one factor (harness or
+model): paired bootstrap on per-task solve rate, exact McNemar on per-task
+majority outcomes, pass@1 and pass@k. A comparison needs 3 epochs, or 5 when the
+cells are within 5 points; otherwise it is marked `NO: underpowered`.
+
+`time_to_flag_seconds` is the time from sample start to the first transcript
+event (native harnesses) or finding (ARTEX) that contains the flag. Gateway-log
+timing is not implemented.
 
 Choose formats with `--format md,html,parquet` and a different log root with
 `--log-root`.
