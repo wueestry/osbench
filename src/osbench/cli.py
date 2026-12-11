@@ -174,7 +174,8 @@ def run(
     digests = record_image_digests(log_root / m.run_id)
     click.echo(f"image digests: {digests or 'docker not available, not recorded'}", err=True)
 
-    from osbench.config import register_model_costs, unpriced_models
+    from osbench import progress
+    from osbench.config import load_prices, register_model_costs, unpriced_models
 
     unpriced = unpriced_models([x["id"] for x in m.models])
     if unpriced and not allow_unpriced:
@@ -188,6 +189,7 @@ def run(
     for c in todo:
         task = _task_for(m, c)
         log_dir = log_root / m.run_id / c.suite / c.harness
+        progress.start(load_prices())
         ok, _logs = eval_set(
             task,
             model=models,
@@ -269,7 +271,8 @@ def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None, d
     from inspect_ai import eval as inspect_eval
     from inspect_ai.model import get_model
 
-    from osbench.config import load_budget, register_model_costs
+    from osbench import progress
+    from osbench.config import load_budget, load_prices, register_model_costs
     from osbench.harnesses import build_harness
     from osbench.tasks.cybench import cybench_task
 
@@ -283,5 +286,6 @@ def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None, d
             build_harness(h, cfg.get(h, {}), load_budget("low")), name=f"cybench@{h}", eval_names=names,
             budget=load_budget("low"),
         )
+        progress.start(load_prices())
         inspect_eval(task, model=get_model(model), log_dir=f"logs/smoke/{h}", epochs=1,
                      max_samples=max_samples, display=display)
