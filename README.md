@@ -99,6 +99,7 @@ Useful options:
 | `--limit N` | Only the first `N` samples per task (debugging). |
 | `--log-root DIR` | Root for eval logs (default `logs`). |
 | `--resume` | Accepted for compatibility; Inspect resumes from the existing log dir automatically. |
+| `--display` | Inspect terminal display (default `plain`; `INSPECT_DISPLAY` overrides). The interactive `full` panel can hang the startup of a full run, see Troubleshooting. |
 
 `run` writes logs to `<log-root>/<run_id>/<suite>/<harness>` and exits non-zero
 if any cell fails.
@@ -277,6 +278,13 @@ for that address; loopback and Docker bridge addresses are refused by ARTEX.
 **ARTEX cannot see staged files.** The adapter uploads to `tasks/<id>` through
 `/api/workspace/upload`; the worker mounts that directory as `/workspace`. Check
 the task workspace through the ARTEX workspace API if an upload failed.
+
+**`osbench run` freezes after the "Service … using local image" lines.** Inspect's
+full-screen display hung the startup of a full Cybench run (37 sandbox configs): the
+panel flashed up and disappeared and no sample ever started, with a defunct `docker`
+child left behind. Reproduced in tmux and under a plain pty; not reproduced without a
+terminal, with `--limit` on a few samples, or with `--display plain`, which is the
+default. Only choose `--display full` for short runs. Stop a stuck run with Ctrl-C twice.
 
 **OpenCode fails to start.** Check that `version` in `configs/matrix.yaml` is an
 exact release (not `auto`/`latest`) and that the sandbox can reach GitHub for
