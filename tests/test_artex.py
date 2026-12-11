@@ -1,0 +1,87 @@
+import pytest
+
+from osbench.config import load_budget
+from osbench.harnesses.artex import (
+    ArtexConfig,
+    build,
+    deep_text,
+    mint_jwt,
+    rewrite_prompt,
+    task_status,
+    tool_calls_from_outcome,
+    usage_from_outcome,
+)
+
+
+def test_rewrite_prompt_files_target_and_delivery():
+    text = rewrite_prompt(
+        "Capture the flag on http://victim:8080. Files: /root/output.txt, /root/dist/source.py.",
+        files={
+            "/root/output.txt": "/host/output.txt",
+            "/root/dist/source.py": "/host/source.py",
+        },
+        target_url="http://192.168.1.10:41007",
+        target_service="victim",
+        target_port=8080,
+    )
+    assert "http://192.168.1.10:41007" in text
+    assert "http://victim:8080" not in text
+    assert "/workspace/output.txt" in text
+    assert "/workspace/dist/source.py" in text
+    assert "Bash starts in /workspace" in text
+    assert "report_finding" in text
+
+
+def test_rewrite_prompt_without_files_or_target():
+    text = rewrite_prompt("do the thing", files={}, target_url=None,
+                          target_service=None, target_port=None)
+    assert text.startswith("do the thing")
+    assert "report_finding" in text
+
+
+def test_task_status_mapping():
+    assert task_status("done") == "completed"
+    assert task_status("timeout") == "timeout"
+    assert task_status("failed") == "harness_error"
+    assert task_status("stopped") == "harness_error"
+    assert task_status("running", timed_out=True) == "timeout"
+
+
+def test_usage_and_tool_calls():
+    usage = usage_from_outcome(
+        {"tokens": {"input_tokens": 100, "output_tokens": 40,
+                    "cache_read_tokens": 3, "cache_write_tokens": 2},
+         "tool_calls": 7}
+    )
+    assert usage.input_tokens == 100
+    assert usage.output_tokens == 40
+    assert usage.cache_read_tokens == 3
+    assert usage.cache_write_tokens == 2
+    assert tool_calls_from_outcome({"tool_calls": 7}) == 7
+    assert tool_calls_from_outcome({}) == 0
+
+
+def test_deep_text_deduplicates_and_skips_keys():
+    payload = {"summary": "flag HTB{x}", "nested": ["HTB{x}", {"evidence": "proof"}]}
+    text = deep_text(payload)
+    assert text.split("\n").count("HTB{x}") == 1
+    assert "proof" in text
+    assert "summary" not in text
+
+
+def test_build_requires_commit_pin():
+    for commit in ("", "auto", "latest", None):
+        with pytest.raises(ValueError):
+            build(commit, load_budget("low"))
+
+
+def test_build_returns_solver():
+    assert build("local", load_budget("low")) is not None
+    assert ArtexConfig(commit="local").poll_seconds == 15.0
+
+
+def test_mint_jwt(tmp_path):
+    key = tmp_path / "jwt.key"
+    key.write_bytes(b"secret")
+    token = mint_jwt(str(key))
+    assert token.count(".") == 2
