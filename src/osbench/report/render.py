@@ -1,4 +1,4 @@
-"""report.md / report.html / results.parquet (SPEC §11.2, subset: tables 1, 4, 7, 8)."""
+"""report.md / report.html / results.parquet (subset: tables 1, 4, 7, 8)."""
 from __future__ import annotations
 
 import html

@@ -1,4 +1,4 @@
-"""Adapter solver for Inspect-native harnesses (D1, SPEC §5.1)."""
+"""Adapter solver for Inspect-native harnesses (D1)."""
 from __future__ import annotations
 
 import logging
@@ -49,7 +49,7 @@ def native_adapter(
             state = await inner(state, generate)
         except (InfraError, LimitExceededError):
             raise
-        except Exception as ex:  # harness failure => scored, not errored (§5.1.5)
+        except Exception as ex:  # harness failure => scored, not errored
             logger.exception("harness %s failed", harness)
             osb["status"] = "harness_error"
             osb["error"] = f"{type(ex).__name__}: {ex}"[:2000]

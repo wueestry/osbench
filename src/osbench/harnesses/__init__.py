@@ -1,4 +1,4 @@
-"""Harness registry (SPEC §5.6). Only native harnesses are implemented so far."""
+"""Harness registry. Only native harnesses are implemented so far."""
 from __future__ import annotations
 
 from typing import Any

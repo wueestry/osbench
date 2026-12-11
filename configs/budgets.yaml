@@ -1,4 +1,4 @@
-# Budget tiers (SPEC §9.1).
+# Budget tiers.
 # NOTE: `usd` is NOT enforced yet (max-budget is deferred). It is only used for the
 # `--dry-run` worst-case estimate. `wall_seconds` -> Inspect time_limit,
 # `turns` -> Inspect message_limit (2 messages per turn: assistant + tool result).

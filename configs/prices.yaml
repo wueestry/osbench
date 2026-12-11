@@ -1,4 +1,4 @@
-# $ per million tokens (SPEC §9.4). Dated; fill in real prices before reporting costs.
+# $ per million tokens. Dated; fill in real prices before reporting costs.
 # Qwen rows: OpenRouter (Alibaba Cloud provider) list prices.
 # Models missing from this table get cost_usd = null in results.
 as_of: "2026-12-11"

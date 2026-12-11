@@ -1,4 +1,4 @@
-"""Statistics (SPEC §8.4)."""
+"""Statistics."""
 from __future__ import annotations
 
 import math

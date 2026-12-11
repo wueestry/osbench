@@ -1,4 +1,4 @@
-"""OpenCode via Inspect SWE (SPEC §5.3)."""
+"""OpenCode via Inspect SWE."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ from osbench.config import ctf_suffix
 from osbench.harnesses.adapter import native_adapter
 
 # Providers whose request format OpenCode knows natively. For others we fall back to
-# the OpenAI-compatible format. ⚠ VERIFY per provider (SPEC §5.3).
+# the OpenAI-compatible format. ⚠ VERIFY per provider.
 _KNOWN_PROVIDERS = {"anthropic", "openai"}
 
 
@@ -44,7 +44,7 @@ def build(version: str, attempts: int = 1, **_ignored) -> Solver:
 
     if version in ("auto", "latest", "stable", "sandbox", None, ""):
         raise ValueError(
-            f"opencode version must be an exact pin for scored runs, got {version!r} (SPEC §5.3)"
+            f"opencode version must be an exact pin for scored runs, got {version!r}"
         )
 
     def factory(model_id: str):
@@ -55,7 +55,7 @@ def build(version: str, attempts: int = 1, **_ignored) -> Solver:
             opencode_model=wire_model,
             system_prompt=ctf_suffix(),
             env={"OPENCODE_CONFIG_CONTENT": opencode_config_content(wire_model)},
-            # session_title left at upstream default to avoid divergence; SPEC asks to leave default
+            # session_title left at upstream default to avoid divergence
         )
 
     return native_adapter(

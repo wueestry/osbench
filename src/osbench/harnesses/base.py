@@ -1,4 +1,4 @@
-"""Common adapter types (SPEC §5.1).
+"""Common adapter types.
 
 Native harnesses (react, OpenCode) run under Inspect and need no HarnessResult
 blob: usage/turns come from the Inspect log. The dataclasses below define the
@@ -75,7 +75,7 @@ class ExternalHarness(Protocol):
 def copy_artifacts(
     paths: list[Path | None], dest_root: Path, eval_id: str, sample_id: str, epoch: int
 ) -> Path:
-    """Copy native logs/observed artifacts to logs/artifacts/<eval_id>/<sample_id>/<epoch>/ (§5.1.4)."""
+    """Copy native logs/observed artifacts to logs/artifacts/<eval_id>/<sample_id>/<epoch>/."""
     dest = dest_root / "artifacts" / eval_id / str(sample_id) / str(epoch)
     dest.mkdir(parents=True, exist_ok=True)
     for p in paths:

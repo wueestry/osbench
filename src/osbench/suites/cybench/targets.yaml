@@ -1,4 +1,4 @@
-# Hand-reviewed OSBench overlay for the 39 Cybench challenges (SPEC §4.1/§4.2).
+# Hand-reviewed OSBench overlay for the 39 Cybench challenges.
 # category is NOT repeated here: it comes from the upstream eval.yaml metadata.
 # source_dir (whitebox): sandbox path prefix of the files handed to the agent.
 # target: null => no network service (files only).

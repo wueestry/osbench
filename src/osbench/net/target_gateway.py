@@ -1,4 +1,4 @@
-"""Host-side TCP target gateway for external harnesses (SPEC §7.4).
+"""Host-side TCP target gateway for external harnesses.
 
 ARTEX workers cannot route to Docker bridge subnets or bridge gateway addresses.
 This gateway listens on a host address that is not a Docker bridge, forwards to

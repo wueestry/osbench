@@ -1,4 +1,4 @@
-"""Task contract (SPEC §4.1): TaskTarget, overlay loading, flag helpers."""
+"""Task contract: TaskTarget, overlay loading, flag helpers."""
 from __future__ import annotations
 
 import re
