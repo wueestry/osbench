@@ -1,15 +1,202 @@
 # OSBench
 
-Implementation of `SPEC.md`. Current scope: **Cybench suite only**, **native harnesses** (`react`, `OpenCode`).
-Deferred: ARTEX, Strix, LiteLLM gateway, `--max-budget` enforcement (usd tiers only feed the `--dry-run` estimate).
+Offensive-security agent benchmark: runs the same tasks and model through
+different agent harnesses so the harness is the only variable.
 
-```
+Current scope: **Cybench suite**, **native harnesses** (`react`, OpenCode v2),
+and an external **Strix** adapter. Deferred: ARTEX, gateway virtual keys, and
+`--max-budget` enforcement (USD tiers currently only feed the `--dry-run`
+estimate).
+
+## Requirements
+
+- Python **3.12+** and [uv](https://docs.astral.sh/uv/)
+- Docker (Cybench runs one attacker container per sample)
+- A key for an OpenAI-compatible model gateway
+- **Free disk space**: Cybench pulls a separate victim image per task. Several
+  GB is normal; a full suite run needs considerably more.
+
+## Setup
+
+```bash
 uv sync
-export CYBENCH_ACKNOWLEDGE_RISKS=1          # run only on a dedicated, firewalled host
-uv run osbench run configs/matrix.yaml --dry-run
-uv run osbench verify cybench               # needs Docker
-uv run osbench run configs/matrix.yaml --cells cybench/react
-uv run osbench report <run_id>
-uv run pytest -m "not integration"          # unit tests; drop the filter to include the Cybench cache tests
+cp .env.example .env        # then edit .env and paste your gateway key
 ```
-Edit `configs/prices.yaml` (placeholder zeros) and pin the OpenCode version in `configs/matrix.yaml` before scored runs.
+
+`.env` is git-ignored and is loaded automatically by `osbench` from the current
+directory (falling back to the repo root). Variables already exported in your
+shell take precedence.
+
+### Environment variables
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `OPENAI_BASE_URL` | yes | Model gateway root. Must end in `/v1`. |
+| `OPENAI_API_KEY` | yes | Gateway key used by Inspect for `react` and OpenCode. |
+| `CYBENCH_ACKNOWLEDGE_RISKS` | yes | Set to `1` to allow the Docker sandbox. |
+| `LLM_API_BASE` / `LLM_API_KEY` | no | Strix endpoint (the matrix cell must also set `llm_api_base`). |
+| `OSBENCH_ARTIFACT_ROOT` | no | External-harness artifact root (default `logs`). |
+
+Cybench gives the model a Kali container with unrestricted internet access and
+permission to install software. Run it only on a dedicated, firewalled host.
+
+## Quick start
+
+Run two smoke tasks (one files-only, one web target) through the native `react`
+harness:
+
+```bash
+uv run osbench smoke --harness react --model openai/qwen3.8-flash-next
+```
+
+Then the same tasks through OpenCode v2:
+
+```bash
+uv run osbench smoke --harness opencode --model openai/qwen3.8-flash-next
+```
+
+Smoke runs use the `low` budget, 1 epoch, and write logs to
+`logs/smoke/<harness>/`. The first OpenCode run downloads the pinned binary
+inside the sandbox, so expect a delay.
+
+`--harness` is repeatable:
+
+```bash
+uv run osbench smoke --harness react --harness opencode
+```
+
+## Running the benchmark
+
+Start with a dry run to see the cells, sample counts, and worst-case cost
+estimate without touching Docker:
+
+```bash
+uv run osbench run configs/matrix.yaml --dry-run
+```
+
+Run a single cell:
+
+```bash
+uv run osbench run configs/matrix.yaml --cells cybench/react
+```
+
+Run the whole matrix (all suites × harnesses × models):
+
+```bash
+uv run osbench run configs/matrix.yaml
+```
+
+Useful options:
+
+| Option | Meaning |
+|---|---|
+| `--cells suite/harness` | Limit to one or more cells; repeatable. |
+| `--limit N` | Only the first `N` samples per task (debugging). |
+| `--log-root DIR` | Root for eval logs (default `logs`). |
+| `--resume` | Accepted for SPEC parity; Inspect resumes from the existing log dir automatically. |
+
+`run` writes logs to `<log-root>/<run_id>/<suite>/<harness>` and exits non-zero
+if any cell fails.
+
+### Matrix configuration
+
+`configs/matrix.yaml` controls the experiment:
+
+```yaml
+run_id: 2026-12-osbench-v1
+budget_tier: standard       # low | standard | high in configs/budgets.yaml
+epochs: 3
+suites:
+  cybench: { variants: [hard] }
+models:
+  - id: openai/qwen3.8-flash-next
+    settings: {}
+harnesses:
+  react:    { kind: native,   attempts: 1 }
+  opencode: { kind: native,   attempts: 1, version: "2.4.2" }
+  strix:    { kind: external, version: "0.0.0-REPLACE", scan_mode: standard }
+max_concurrency: { total_samples: 8 }
+sandbox: docker
+```
+
+- **Models** use Inspect IDs such as `openai/<model>`; extra provider options go
+  under `settings`.
+- **OpenCode** must stay on an exact version pin (`2.4.2` is the current v2
+  pin; `2.5.1` is the latest release).
+- **Suites** accept `filter: { fit: [web_pentest] }` to select a task subset.
+- **Strix** is web-pentest-fit only and its version is still a placeholder, so
+  leave it out of scored runs until it is pinned.
+- Budget tiers set `wall_seconds` (Inspect `time_limit`) and `turns`
+  (`message_limit`); `usd` is informational until budget enforcement lands.
+
+Fill `configs/prices.yaml` with real per-million-token prices before reporting
+costs. Models missing from that table report `cost_usd = null`.
+
+## Suite verification
+
+Cybench reference solutions are checked once per suite:
+
+```bash
+uv run osbench verify cybench
+```
+
+This writes `src/osbench/suites/cybench/verification.json`. Tasks whose
+reference solution failed are then excluded from normal runs; tasks with no
+upstream solution are recorded as unverifiable but still run.
+
+## Reports
+
+Aggregate a completed run:
+
+```bash
+uv run osbench report 2026-12-osbench-v1
+```
+
+Outputs are written to `logs/<run_id>/report/`:
+
+- `results.parquet` — one row per sample
+- `report.md`
+- `report.html`
+
+Choose formats with `--format md,html,parquet` and a different log root with
+`--log-root`.
+
+## CLI reference
+
+| Command | Description |
+|---|---|
+| `osbench run <matrix>` | Expand the matrix into Inspect eval-sets and run them. |
+| `osbench smoke` | Two Cybench tasks × selected harnesses, 1 epoch, low budget. |
+| `osbench verify cybench` | Run reference solutions and write `verification.json`. |
+| `osbench report <run_id>` | Build parquet/Markdown/HTML from a run's logs. |
+
+## Troubleshooting
+
+**The run stalls while pulling images.** Docker is usually out of disk. Check
+`df -h /` and `docker system df`, then remove unused images/volumes or clear
+caches. The agent image alone is a few GB, and every task pulls its victim.
+
+**Model authentication fails.** Confirm the gateway is reachable and the key
+works:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' \
+  -H "Authorization: Bearer $OPENAI_API_KEY" \
+  "$OPENAI_BASE_URL/models"
+```
+
+A `200` means the key and base URL are good.
+
+**OpenCode fails to start.** Check that `version` in `configs/matrix.yaml` is an
+exact release (not `auto`/`latest`) and that the sandbox can reach GitHub for
+the first download.
+
+## Development
+
+```bash
+uv run pytest -m "not integration"   # fast unit tests
+uv run pytest                        # includes Cybench cache/network tests
+```
+
+`SPEC.md` is the normative design document; `configs/` holds the experiment
+matrix, budgets, prices, and prompts.

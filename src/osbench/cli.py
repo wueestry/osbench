@@ -5,6 +5,7 @@ Deferred: `gateway` and `artex` subcommands.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,9 +65,31 @@ def _models(m: Matrix):
     return [get_model(e["id"], config=GenerateConfig(**e.get("settings", {}))) for e in m.models]
 
 
+def _load_dotenv() -> None:
+    """Load KEY=VALUE pairs from `.env` without overriding the real environment."""
+    for path in (Path(".env"), CONFIG_DIR.parent / ".env"):
+        if not path.is_file():
+            continue
+        for raw in path.read_text().splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[len("export "):].lstrip()
+            key, sep, value = line.partition("=")
+            if not sep or not key.strip():
+                continue
+            key, value = key.strip(), value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            os.environ.setdefault(key, value)
+        return
+
+
 @click.group()
 def main() -> None:
     """OSBench: models x harnesses on offensive-security tasks."""
+    _load_dotenv()
 
 
 @main.command()
@@ -169,7 +192,7 @@ def report(run_id: str, fmt: str, log_root: Path) -> None:
 
 
 @main.command()
-@click.option("--model", default="anthropic/claude-opus-5-5")
+@click.option("--model", default="openai/qwen3.8-flash-next")
 @click.option("--harness", "harnesses", multiple=True, default=("react",))
 def smoke(model: str, harnesses: tuple[str, ...]) -> None:
     """2 Cybench tasks x harnesses x 1 model, 1 epoch."""
@@ -181,7 +204,8 @@ def smoke(model: str, harnesses: tuple[str, ...]) -> None:
     from osbench.tasks.cybench import cybench_task
 
     names = ["dynastic", "back_to_the_past"]  # one files-only, one web target
-    cfg = {"opencode": {"version": ""}}
+    matrix = load_matrix(CONFIG_DIR / "matrix.yaml")
+    cfg = {h: matrix.harnesses.get(h) or {} for h in harnesses}
     for h in harnesses:
         task = cybench_task(
             build_harness(h, cfg.get(h, {}), load_budget("low")), name=f"cybench@{h}", eval_names=names,
