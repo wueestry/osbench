@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -109,6 +110,25 @@ def display_option(fn):
     )(fn)
 
 
+def batch_ranges(n: int, batch: int | None, limit: int | None) -> list[tuple[int, int]]:
+    """Dataset slices `(start, end)` (end excluded) to run one `eval_set` each.
+
+    Inspect prepares the sandbox config of every sample before the first one starts, and that
+    startup hangs when it covers a whole Cybench run (37 configs) but not a handful. Running
+    `batch` samples at a time keeps each startup small. `limit` still caps the total.
+    """
+    if batch is not None and batch < 1:
+        raise click.BadParameter("must be at least 1", param_hint="--batch")
+    n = min(n, limit) if limit is not None else n
+    step = batch or max(n, 1)
+    return [(i, min(i + step, n)) for i in range(0, n, step)]
+
+
+def _hms(seconds: float) -> str:
+    s = int(seconds)
+    return f"{s // 3600:d}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
 def effective_max_samples(cli_value: int | None, m: Matrix) -> int | None:
     """Concurrent samples: the CLI value wins over matrix `max_concurrency.total_samples`."""
     if cli_value is not None and cli_value < 1:
@@ -135,11 +155,19 @@ def effective_max_samples(cli_value: int | None, m: Matrix) -> int | None:
     "--allow-unhardened", is_flag=True,
     help="Run on a host that has not been hardened (see infra/host/). Development only.",
 )
+@click.option(
+    "--batch", type=int, default=1, show_default=True,
+    help="Challenges started at a time: the next batch starts only when the previous one "
+    "finished or failed. Each batch is its own eval-set (log subdirectory batch-NN), so "
+    "Inspect's sandbox startup covers only N configs (a full 37-config startup hangs) and "
+    "the wall time per challenge is printed. 0 = the whole dataset at once. Epochs of a "
+    "challenge still run together, up to -j. Re-running the same command resumes finished batches.",
+)
 @display_option
 def run(
     matrix_path: Path, dry_run: bool, cells: tuple[str, ...], resume: bool, limit: int | None,
     log_root: Path, max_concurrency: int | None, allow_unpriced: bool, allow_unhardened: bool,
-    display: str,
+    batch: int | None, display: str,
 ) -> None:
     """Expand the matrix into Inspect eval-sets and run them."""
     m = load_matrix(matrix_path)
@@ -188,20 +216,33 @@ def run(
     failed = False
     for c in todo:
         task = _task_for(m, c)
-        log_dir = log_root / m.run_id / c.suite / c.harness
-        progress.start(load_prices())
-        ok, _logs = eval_set(
-            task,
-            model=models,
-            log_dir=str(log_dir),
-            epochs=m.epochs,
-            max_samples=max_samples,
-            display=display,
-            limit=limit,
-            retry_attempts=2,
-            fail_on_error=False,
-        )
-        failed |= not ok
+        cell_dir = log_root / m.run_id / c.suite / c.harness
+        ranges = batch_ranges(len(task.dataset), batch, limit) if batch else [None]
+        durations: list[float] = []
+        for i, rng in enumerate(ranges, 1):
+            if rng is not None:
+                click.echo(f"{c.suite}/{c.harness}: batch {i}/{len(ranges)} (samples {rng[0] + 1}-{rng[1]})", err=True)
+            progress.start(load_prices())
+            t_batch = time.monotonic()
+            ok, _logs = eval_set(
+                task,
+                model=models,
+                log_dir=str(cell_dir / f"batch-{i:02d}" if rng is not None else cell_dir),
+                epochs=m.epochs,
+                max_samples=max_samples,
+                display=display,
+                limit=rng if rng is not None else limit,
+                retry_attempts=2,
+                fail_on_error=False,
+            )
+            failed |= not ok
+            if rng is not None:
+                durations.append(time.monotonic() - t_batch)
+                avg = sum(durations) / len(durations)
+                click.echo(
+                    f"[osbench] {c.suite}/{c.harness} batch {i}/{len(ranges)} "
+                    f"{'finished' if ok else 'FAILED'} in {_hms(durations[-1])}; average per batch "
+                    f"{_hms(avg)}, about {_hms(avg * (len(ranges) - i))} left", err=True)
     sys.exit(1 if failed else 0)
 
 

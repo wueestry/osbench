@@ -30,3 +30,39 @@ def test_unpriced_model_omits_cost_and_unknown_total():
     p = Progress({}, out, lambda: 0.0)
     p.finished(sample("C", usage={"x/y": usage(5, 5)}))
     assert "$" not in p.line() and "1/? samples" in p.line()
+
+
+def test_batch_ranges_and_run_passes_slices(tmp_path, monkeypatch):
+    import pytest
+    from click import BadParameter
+    from click.testing import CliRunner
+
+    import osbench.hardening as h
+    from osbench.cli import batch_ranges, main
+
+    assert batch_ranges(37, 8, None) == [(0, 8), (8, 16), (16, 24), (24, 32), (32, 37)]
+    assert batch_ranges(37, 8, 10) == [(0, 8), (8, 10)]
+    assert batch_ranges(37, None, 4) == [(0, 4)]
+    with pytest.raises(BadParameter):
+        batch_ranges(37, 0, None)
+
+    calls = []
+    monkeypatch.setattr("inspect_ai.eval_set", lambda *a, **k: (calls.append(k) or (True, [])))
+    monkeypatch.setattr(h, "check_host", lambda *a, **k: [])
+    monkeypatch.setattr(h, "record_image_digests", lambda *a, **k: None)
+    monkeypatch.setattr("osbench.cli._task_for", lambda m, c: NS(dataset=list(range(5))))
+    monkeypatch.setattr("osbench.cli._models", lambda m: ["mockllm/model"])
+    m = tmp_path / "m.yaml"
+    m.write_text("run_id: r\nsuites: {cybench: {}}\nmodels: [{id: mockllm/model}]\n"
+                 "harnesses: {react: {kind: native}}\n")
+    args = ["run", str(m), "--log-root", str(tmp_path), "--allow-unpriced"]
+    assert CliRunner().invoke(main, [*args, "--batch", "2"]).exit_code == 0
+    assert [c["limit"] for c in calls] == [(0, 2), (2, 4), (4, 5)]
+    assert [c["log_dir"].rsplit("/", 1)[1] for c in calls] == ["batch-01", "batch-02", "batch-03"]
+    calls.clear()
+    r = CliRunner().invoke(main, args)  # default: one challenge at a time
+    assert r.exit_code == 0 and [c["limit"] for c in calls] == [(i, i + 1) for i in range(5)]
+    assert "batch 5/5 finished in 0:00:00; average per batch" in r.output
+    calls.clear()
+    assert CliRunner().invoke(main, [*args, "--batch", "0"]).exit_code == 0
+    assert calls[0]["limit"] is None and calls[0]["log_dir"].endswith("/react")
