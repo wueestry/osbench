@@ -127,6 +127,9 @@ sandbox: docker
   under `settings`.
 - **OpenCode** must stay on an exact version pin (`2.4.2` is the current v2
   pin; `2.5.1` is the latest release).
+- **Concurrency:** `max_concurrency.total_samples` caps how many samples run at
+  once. Override it per invocation with `-j/--max-concurrency N` on `run` and
+  `smoke`. External harnesses add their own per-cell cap (`max_concurrency` on the cell).
 - **Suites** accept `filter: { fit: [web_pentest] }` to select a task subset.
 - **Strix** is web-pentest-fit only and its version is still a placeholder, so
   leave it out of scored runs until it is pinned.
