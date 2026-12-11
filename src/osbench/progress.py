@@ -1,8 +1,7 @@
 """Terminal progress line for `osbench run`.
 
-Inspect's `plain` display (the default, see `cli.display_option`) redraws one status line in
-place, which is invisible when output is piped or the terminal does not repaint, so a long
-run looks hung. This prints a plain line whenever a sample finishes and a heartbeat every
+Inspect's `plain` display redraws one status line in place, which is invisible when output
+is piped or the terminal does not repaint, so a long run can look hung. This prints a plain line whenever a sample finishes and a heartbeat every
 `HEARTBEAT` seconds while samples run:
 
     [osbench 00:12:40] 14/111 samples done (5 solved, 1 errors), 8 running, $0.21

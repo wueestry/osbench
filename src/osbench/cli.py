@@ -97,16 +97,14 @@ DISPLAYS = ("plain", "rich", "log", "conversation", "full", "none")
 
 
 def display_option(fn):
-    """`--display`: Inspect's terminal display. Defaults to `plain`.
+    """`--display`: Inspect's terminal display. Defaults to `full`, Inspect's own default.
 
-    Inspect's default full-screen display hangs the startup of a full Cybench run in a tmux
-    terminal (the panel flashes up and disappears while sandboxes are prepared, and the run
-    never starts); `plain` completes the same startup. INSPECT_DISPLAY overrides the default.
+    `plain` prints less and suits pipes and logs. INSPECT_DISPLAY overrides the default.
     """
     return click.option(
-        "--display", type=click.Choice(DISPLAYS), default="plain", show_default=True,
+        "--display", type=click.Choice(DISPLAYS), default="full", show_default=True,
         envvar="INSPECT_DISPLAY",
-        help="Inspect terminal display. `full` is the interactive panel and can hang a full run.",
+        help="Inspect terminal display: `full` is the interactive panel, `plain` one status line.",
     )(fn)
 
 
