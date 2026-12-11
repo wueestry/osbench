@@ -1,4 +1,4 @@
-"""Find a sample's compose network so Strix's tool container can join it (SPEC §7.3)."""
+"""Find a sample's compose network so Strix's tool container can join it."""
 from __future__ import annotations
 
 import asyncio

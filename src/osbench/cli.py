@@ -1,4 +1,4 @@
-"""`osbench` CLI (SPEC §10.2). Implemented: run, verify, report, smoke.
+"""`osbench` CLI. Implemented: run, verify, report, smoke.
 
 Deferred: `gateway` and `artex` subcommands.
 """
@@ -45,7 +45,7 @@ def _task_for(m: Matrix, cell: Cell, eval_names=None):
 
     scfg = m.suites[cell.suite]
     fit = (scfg.get("filter") or {}).get("fit")
-    if cell.harness.startswith("strix"):  # SPEC §5.4: web-pentest-fit tasks only
+    if cell.harness.startswith("strix"):  # web-pentest-fit tasks only
         fit = sorted(set(fit or []) | {"web_pentest"})
     return cybench_task(
         build_harness(cell.harness, m.harnesses[cell.harness], m.budget),
@@ -158,7 +158,7 @@ def run(
 @click.option("--tasks", multiple=True, help="Limit to these task names.")
 @click.option("--log-dir", type=click.Path(path_type=Path), default=Path("logs/verify"))
 def verify(suite: str, tasks: tuple[str, ...], log_dir: Path) -> None:
-    """Run reference solutions; write suites/<suite>/verification.json (SPEC §4.3)."""
+    """Run reference solutions; write suites/<suite>/verification.json."""
     if suite != "cybench":
         raise click.ClickException("only cybench is implemented")
     from inspect_ai import eval as inspect_eval

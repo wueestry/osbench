@@ -1,4 +1,4 @@
-"""Strix adapter (external harness, SPEC §5.4).
+"""Strix adapter (external harness).
 
 Deferred vs spec: no `--max-budget-usd`, no gateway virtual keys (usage comes from Strix's
 own run.json). The LLM endpoint is configured directly (see StrixConfig).
@@ -215,7 +215,7 @@ async def _remove_leftovers(run_id: str) -> None:
 
 
 async def _terminate(proc: asyncio.subprocess.Process, grace: float) -> None:
-    """SIGINT, wait `grace`, then SIGKILL the whole process group (§5.4.6)."""
+    """SIGINT, wait `grace`, then SIGKILL the whole process group."""
     with contextlib.suppress(ProcessLookupError):
         os.killpg(proc.pid, signal.SIGINT)
     try:
@@ -370,7 +370,7 @@ def strix_adapter(cfg: StrixConfig, budget: Budget) -> Solver:
 
 def build(version: str, scan_mode: str = "standard", budget: Budget | None = None, **cfg: Any) -> Solver:
     if version in ("", "auto", "latest", None):
-        raise ValueError(f"strix version must be an exact pin, got {version!r} (SPEC §5.4)")
+        raise ValueError(f"strix version must be an exact pin, got {version!r}")
     if budget is None:
         raise ValueError("strix needs a budget (wall time / turns)")
     allowed = {k: v for k, v in cfg.items() if k in StrixConfig.__dataclass_fields__}

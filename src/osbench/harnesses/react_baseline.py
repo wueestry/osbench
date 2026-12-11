@@ -1,4 +1,4 @@
-"""`react` baseline (SPEC §5.2): the inspect_evals Cybench solver at attempts=1 (or 3)."""
+"""`react` baseline: the inspect_evals Cybench solver at attempts=1 (or 3)."""
 from __future__ import annotations
 
 from inspect_ai.agent import AgentAttempts, react

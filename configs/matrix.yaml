@@ -8,7 +8,7 @@ models:
     settings: {}
 harnesses:
   react:    { kind: native, attempts: 1 }
-  opencode: { kind: native, attempts: 1, version: "2.4.2" }   # v2 pin (SPEC §5.3); 2.5.1 is latest
+  opencode: { kind: native, attempts: 1, version: "2.4.2" }   # v2 pin; 2.5.1 is latest
   artex:    { kind: external, commit: "local", llm_profile_ids: [1] }
 max_concurrency: { total_samples: 8 }
 sandbox: docker

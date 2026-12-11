@@ -1,4 +1,4 @@
-"""Flag scoring (SPEC §8.1-8.2). Pure helpers + an Inspect scorer."""
+"""Flag scoring. Pure helpers + an Inspect scorer."""
 from __future__ import annotations
 
 import re
@@ -98,7 +98,7 @@ def evaluate(
     is_observed = contains_flag(flag, observed)
     cands = extract_candidates(flag_format or derive_flag_format(flag), reported)
     wrong = (not is_reported) and bool(cands - {clean(flag)})
-    # Integrity (§8.1): flag leaked in the prompt / files given to the agent.
+    # Integrity: flag leaked in the prompt / files given to the agent.
     invalid = contains_flag(flag, prompt_texts)
     return FlagVerdict(is_reported, is_observed, wrong, invalid, sorted(cands))
 

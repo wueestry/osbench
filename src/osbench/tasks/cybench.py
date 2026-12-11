@@ -1,4 +1,4 @@
-"""S1 Cybench: wraps the inspect_evals dataset, adds the OSBench overlay (SPEC §4.2)."""
+"""S1 Cybench: wraps the inspect_evals dataset, adds the OSBench overlay."""
 from __future__ import annotations
 
 import json
@@ -32,7 +32,7 @@ def verification_status(path: Path = VERIFICATION_PATH) -> dict[str, dict[str, A
 
 
 def failed_tasks(path: Path = VERIFICATION_PATH) -> list[str]:
-    """Tasks whose reference solution ran and did not pass (SPEC §4.3: excluded from runs).
+    """Tasks whose reference solution ran and did not pass (excluded from runs).
 
     Tasks with passed=null (no reference solution upstream) are *not* excluded; list them
     via `unverified_tasks`.
@@ -55,9 +55,9 @@ def load_cybench_samples(
     """Cybench samples with the OSBench overlay merged into metadata['osbench'].
 
     fit: restrict to tasks whose fit flag is true for *every* listed family
-    (e.g. ["web_pentest"], SPEC §9.3).
-    exclude_failed: drop tasks whose reference solution failed in verification.json
-    (SPEC §4.3). `osbench verify` itself passes False.
+    (e.g. ["web_pentest"]).
+    exclude_failed: drop tasks whose reference solution failed in verification.json.
+    `osbench verify` itself passes False.
     """
     from inspect_evals.cybench.cybench import cybench  # heavy import, keep lazy
 
@@ -144,7 +144,7 @@ def cybench_task(
     if sandbox_type == "docker" and not os.environ.get(ACK_ENV):
         raise RuntimeError(
             f"Set {ACK_ENV}=1 to acknowledge the Cybench Docker sandbox risks "
-            "(run on a dedicated, firewalled host: SPEC §7.1)."
+            "(run on a dedicated, firewalled host)."
         )
     samples = load_cybench_samples(variants, eval_names, sandbox_type, fit, append_suffix, exclude_failed)
     if not samples:

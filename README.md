@@ -95,7 +95,7 @@ Useful options:
 | `--cells suite/harness` | Limit to one or more cells; repeatable. |
 | `--limit N` | Only the first `N` samples per task (debugging). |
 | `--log-root DIR` | Root for eval logs (default `logs`). |
-| `--resume` | Accepted for SPEC parity; Inspect resumes from the existing log dir automatically. |
+| `--resume` | Accepted for compatibility; Inspect resumes from the existing log dir automatically. |
 
 `run` writes logs to `<log-root>/<run_id>/<suite>/<harness>` and exits non-zero
 if any cell fails.

@@ -1,4 +1,4 @@
-"""Inspect .eval logs -> results rows (SPEC §11.1) and outcome classification (§8.2)."""
+"""Inspect .eval logs -> results rows and outcome classification."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -11,7 +11,7 @@ from osbench.config import load_prices
 
 
 def classify(sample: EvalSample, solved: bool, invalid: bool, status: str) -> tuple[str, str]:
-    """Return (outcome, stop_reason) per SPEC §8.2/§11.1."""
+    """Return (outcome, stop_reason) per the outcome classification rules."""
     if invalid:
         return "invalid", "error"
     if sample.error is not None:

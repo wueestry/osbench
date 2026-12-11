@@ -1,4 +1,4 @@
-"""ARTEX external harness (SPEC §5.5).
+"""ARTEX external harness.
 
 ARTEX is a long-running Go service with a REST API. This adapter creates a
 company for the target, starts a task, stages files into the task workspace,
