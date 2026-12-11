@@ -92,6 +92,13 @@ def main() -> None:
     _load_dotenv()
 
 
+def effective_max_samples(cli_value: int | None, m: Matrix) -> int | None:
+    """Concurrent samples: the CLI value wins over matrix `max_concurrency.total_samples`."""
+    if cli_value is not None and cli_value < 1:
+        raise click.BadParameter("must be at least 1", param_hint="--max-concurrency")
+    return cli_value if cli_value is not None else m.max_concurrency.get("total_samples")
+
+
 @main.command()
 @click.argument("matrix_path", type=click.Path(exists=True, path_type=Path))
 @click.option("--dry-run", is_flag=True, help="Print cells, sample counts, worst-case cost; run nothing.")
@@ -99,9 +106,17 @@ def main() -> None:
 @click.option("--resume", is_flag=True, help="Accepted for spec parity: eval-set resumes from an existing log dir automatically.")
 @click.option("--limit", type=int, default=None, help="Only the first N samples per task (debugging).")
 @click.option("--log-root", type=click.Path(path_type=Path), default=Path("logs"))
-def run(matrix_path: Path, dry_run: bool, cells: tuple[str, ...], resume: bool, limit: int | None, log_root: Path) -> None:
+@click.option(
+    "--max-concurrency", "-j", type=int, default=None,
+    help="Samples (problems) run at the same time; overrides matrix max_concurrency.total_samples.",
+)
+def run(
+    matrix_path: Path, dry_run: bool, cells: tuple[str, ...], resume: bool, limit: int | None,
+    log_root: Path, max_concurrency: int | None,
+) -> None:
     """Expand the matrix into Inspect eval-sets and run them."""
     m = load_matrix(matrix_path)
+    max_samples = effective_max_samples(max_concurrency, m)
     todo = expand_cells(m, cells)
     if not todo:
         raise click.ClickException("no cells selected")
@@ -129,7 +144,7 @@ def run(matrix_path: Path, dry_run: bool, cells: tuple[str, ...], resume: bool, 
             model=models,
             log_dir=str(log_dir),
             epochs=m.epochs,
-            max_samples=m.max_concurrency.get("total_samples"),
+            max_samples=max_samples,
             limit=limit,
             retry_attempts=2,
             fail_on_error=False,
@@ -194,7 +209,11 @@ def report(run_id: str, fmt: str, log_root: Path) -> None:
 @main.command()
 @click.option("--model", default="openai/qwen3.8-flash-next")
 @click.option("--harness", "harnesses", multiple=True, default=("react",))
-def smoke(model: str, harnesses: tuple[str, ...]) -> None:
+@click.option(
+    "--max-concurrency", "-j", type=int, default=None,
+    help="Samples (problems) run at the same time (default: Inspect's default).",
+)
+def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None) -> None:
     """2 Cybench tasks x harnesses x 1 model, 1 epoch."""
     from inspect_ai import eval as inspect_eval
     from inspect_ai.model import get_model
@@ -205,10 +224,12 @@ def smoke(model: str, harnesses: tuple[str, ...]) -> None:
 
     names = ["dynastic", "back_to_the_past"]  # one files-only, one web target
     matrix = load_matrix(CONFIG_DIR / "matrix.yaml")
+    max_samples = max_concurrency if max_concurrency is None else effective_max_samples(max_concurrency, matrix)
     cfg = {h: matrix.harnesses.get(h) or {} for h in harnesses}
     for h in harnesses:
         task = cybench_task(
             build_harness(h, cfg.get(h, {}), load_budget("low")), name=f"cybench@{h}", eval_names=names,
             budget=load_budget("low"),
         )
-        inspect_eval(task, model=get_model(model), log_dir=f"logs/smoke/{h}", epochs=1)
+        inspect_eval(task, model=get_model(model), log_dir=f"logs/smoke/{h}", epochs=1,
+                     max_samples=max_samples)

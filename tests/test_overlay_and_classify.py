@@ -72,3 +72,17 @@ def test_external_harness_allowed(tmp_path):
 
 def test_target_url():
     assert TaskTarget("web", 80, "http", base_path="/api").internal_url == "http://web:80/api"
+
+
+def test_cli_max_concurrency_overrides_matrix(tmp_path):
+    import click
+    from osbench.cli import effective_max_samples
+
+    p = tmp_path / "m.yaml"
+    p.write_text("run_id: x\nsuites: {cybench: {}}\nmodels: []\nharnesses: {}\n"
+                 "max_concurrency: {total_samples: 8}\n")
+    m = load_matrix(p)
+    assert effective_max_samples(None, m) == 8
+    assert effective_max_samples(3, m) == 3
+    with pytest.raises(click.BadParameter):
+        effective_max_samples(0, m)
