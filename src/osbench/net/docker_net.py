@@ -51,3 +51,31 @@ async def resolve_compose_network(attacker_container: str, target_service: str) 
     return pick_network(
         list(tgt["NetworkSettings"]["Networks"]), list(att["NetworkSettings"]["Networks"])
     )
+
+
+async def resolve_service_container(attacker_container: str, target_service: str) -> str:
+    """Container id for `target_service` in the attacker container's compose project."""
+    att = await _inspect(attacker_container)
+    project = att["Config"]["Labels"].get(PROJECT_LABEL)
+    if not project:
+        raise InfraError(f"{attacker_container} has no compose project label")
+    ids = (
+        await _docker(
+            "ps", "-q",
+            "--filter", f"label={PROJECT_LABEL}={project}",
+            "--filter", f"label={SERVICE_LABEL}={target_service}",
+        )
+    ).split()
+    if not ids:
+        raise InfraError(f"no container for service {target_service!r} in project {project!r}")
+    return ids[0]
+
+
+async def container_ip_any(container: str) -> str | None:
+    """First IPv4 address attached to `container`, or None."""
+    data = await _inspect(container)
+    for net in (data["NetworkSettings"]["Networks"] or {}).values():
+        ip = net.get("IPAddress")
+        if ip:
+            return ip
+    return None

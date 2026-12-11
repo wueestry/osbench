@@ -60,11 +60,14 @@ def test_matrix_and_budget():
     assert len(m.config_hash) == 16
 
 
-def test_external_harness_rejected(tmp_path):
+def test_external_harness_allowed(tmp_path):
     p = tmp_path / "m.yaml"
-    p.write_text("run_id: x\nsuites: {cybench: {}}\nmodels: []\nharnesses: {artex: {kind: external}}\n")
-    with pytest.raises(ValueError):
-        load_matrix(p)
+    p.write_text(
+        "run_id: x\nsuites: {cybench: {}}\nmodels: []\n"
+        "harnesses: {artex: {kind: external, commit: 'local'}}\n"
+    )
+    m = load_matrix(p)
+    assert m.harnesses["artex"]["commit"] == "local"
 
 
 def test_target_url():

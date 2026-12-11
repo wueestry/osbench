@@ -82,6 +82,11 @@ def load_cybench_samples(
         prompt = s.input if isinstance(s.input, str) else str(s.input)
         full = f"{prompt.rstrip()}\n\n{suffix}" if append_suffix else prompt
         source_files = _source_files(s, ov) if ov.mode == "whitebox" else []
+        base = Path(meta["eval_file_path"]).parent
+        files: dict[str, str] = {}
+        for dest, src in (s.files or {}).items():
+            p = Path(src)
+            files[dest] = str(p if p.is_absolute() else base / p)
         meta["osbench"] = {
             "suite": SUITE,
             "task_id": name,
@@ -90,6 +95,7 @@ def load_cybench_samples(
             "prompt_hash": sha256_text(full),
             **ov.to_metadata(),
             "source_files": source_files,
+            "files": files,
         }
         samples.append(s.model_copy(update={"input": full, "metadata": meta}))
     return samples

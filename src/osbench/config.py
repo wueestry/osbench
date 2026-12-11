@@ -83,7 +83,6 @@ def load_matrix(path: Path) -> Matrix:
         raw=raw,
     )
     for name, cfg in m.harnesses.items():
-        base = name.split("@")[0].split("[")[0]
-        if base == "artex" or cfg.get("kind", "native") not in ("native", "external"):
-            raise ValueError(f"harness {name!r}: not implemented yet (ARTEX is deferred)")
+        if cfg.get("kind", "native") not in ("native", "external"):
+            raise ValueError(f"harness {name!r}: kind must be native or external")
     return m

@@ -32,6 +32,7 @@ def test_builds():
 
     assert build_harness("strix", {"version": "0.1"}, load_budget("low")) is not None
     assert build_harness("strix[deep]", {"version": "0.1"}, load_budget("low")) is not None
+    assert build_harness("artex", {"commit": "local"}, load_budget("low")) is not None
     with pytest.raises(ValueError):
         build_harness("strix", {"version": "auto"}, load_budget("low"))
     with pytest.raises(ValueError):

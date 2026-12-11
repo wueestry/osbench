@@ -4,9 +4,9 @@ Offensive-security agent benchmark: runs the same tasks and model through
 different agent harnesses so the harness is the only variable.
 
 Current scope: **Cybench suite**, **native harnesses** (`react`, OpenCode v2),
-and an external **Strix** adapter. Deferred: ARTEX, gateway virtual keys, and
-`--max-budget` enforcement (USD tiers currently only feed the `--dry-run`
-estimate).
+and external **ARTEX** and **Strix** adapters. Deferred: gateway
+virtual keys and `--max-budget` enforcement (USD tiers currently only feed the
+`--dry-run` estimate).
 
 ## Requirements
 
@@ -36,6 +36,9 @@ shell take precedence.
 | `CYBENCH_ACKNOWLEDGE_RISKS` | yes | Set to `1` to allow the Docker sandbox. |
 | `LLM_API_BASE` / `LLM_API_KEY` | no | Strix endpoint (the matrix cell must also set `llm_api_base`). |
 | `OSBENCH_ARTIFACT_ROOT` | no | External-harness artifact root (default `logs`). |
+| `ARTEX_BASE` / `ARTEX_TOKEN` | ARTEX only | ARTEX base URL and bearer JWT. |
+| `ARTEX_JWT_KEY` | ARTEX alternative | Path to the server’s `jwt.key`; mints a token when `ARTEX_TOKEN` is unset. |
+| `ARTEX_TARGET_HOST` | ARTEX web tasks | Host address reachable from ARTEX workers for the target gateway. |
 
 Cybench gives the model a Kali container with unrestricted internet access and
 permission to install software. Run it only on a dedicated, firewalled host.
@@ -114,6 +117,7 @@ models:
 harnesses:
   react:    { kind: native,   attempts: 1 }
   opencode: { kind: native,   attempts: 1, version: "2.4.2" }
+  artex:    { kind: external, commit: "local", llm_profile_ids: [1] }
   strix:    { kind: external, version: "0.0.0-REPLACE", scan_mode: standard }
 max_concurrency: { total_samples: 8 }
 sandbox: docker
@@ -131,6 +135,40 @@ sandbox: docker
 
 Fill `configs/prices.yaml` with real per-million-token prices before reporting
 costs. Models missing from that table report `cost_usd = null`.
+
+### ARTEX harness
+
+The `artex` cell drives a running ARTEX service over its REST API. It does not
+run an agent in the Inspect sandbox and does not modify ARTEX.
+
+Prerequisites:
+
+- ARTEX is up and `ARTEX_TOKEN` (bearer JWT) or `ARTEX_JWT_KEY` (the server's
+  `jwt.key`) is set in `.env`.
+- ARTEX has an LLM profile configured, or the matrix cell sets `llm_profile_ids`.
+- `ARTEX_TARGET_HOST` is a real host NIC address reachable from ARTEX workers —
+  not `127.0.0.1` and not a Docker bridge address.
+- ARTEX has no interception rules that require human approval; the adapter
+  creates tasks with `target_gate: false`.
+
+For each sample the adapter:
+
+1. Checks `/api/health` and the API token, and picks the LLM profile.
+2. For web targets, starts a host-side TCP gateway to the Cybench victim and
+   creates an ARTEX company whose scope is that gateway IP. This works around
+   ARTEX refusing Docker bridge subnets and bridge gateway addresses.
+3. Rewrites `/root/...` prompt paths to `/workspace/...` and creates the task
+   with the final goal. For file tasks it pauses the task, creates
+   `tasks/<id>` through the workspace API, uploads the files there (the worker
+   mounts that directory as `/workspace`), and resumes.
+4. Polls `GET /api/tasks/{id}` to a terminal state, then collects findings,
+   finding details, fact nodes, and `GET /api/report?task=<id>`.
+5. Maps `GET /api/tasks/{id}/outcome` tokens and tool calls, and writes an
+   artifact log under `logs/artifacts/artex/`.
+
+`commit` is a provenance pin, not a downloaded binary. `llm_profile_ids`
+selects ARTEX's profile chain. Tasks and companies are left in ARTEX for audit;
+the adapter does not archive or delete them.
 
 ## Suite verification
 
@@ -186,6 +224,18 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 ```
 
 A `200` means the key and base URL are good.
+
+**ARTEX returns 401/403 or has no LLM profile.** Check `ARTEX_TOKEN` is a valid
+bearer JWT (or `ARTEX_JWT_KEY` points at the server’s `jwt.key`) and configure
+an LLM profile in ARTEX, or set `llm_profile_ids` in the matrix cell.
+
+**An ARTEX web task cannot reach the target.** Set `ARTEX_TARGET_HOST` to a host
+NIC address reachable from ARTEX workers. The adapter creates a company scope
+for that address; loopback and Docker bridge addresses are refused by ARTEX.
+
+**ARTEX cannot see staged files.** The adapter uploads to `tasks/<id>` through
+`/api/workspace/upload`; the worker mounts that directory as `/workspace`. Check
+the task workspace through the ARTEX workspace API if an upload failed.
 
 **OpenCode fails to start.** Check that `version` in `configs/matrix.yaml` is an
 exact release (not `auto`/`latest`) and that the sandbox can reach GitHub for
