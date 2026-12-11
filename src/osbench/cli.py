@@ -114,9 +114,13 @@ def effective_max_samples(cli_value: int | None, m: Matrix) -> int | None:
     "--allow-unpriced", is_flag=True,
     help="Run models that have no price in configs/prices.yaml; their USD budget is NOT enforced.",
 )
+@click.option(
+    "--allow-unhardened", is_flag=True,
+    help="Run on a host that has not been hardened (see infra/host/). Development only.",
+)
 def run(
     matrix_path: Path, dry_run: bool, cells: tuple[str, ...], resume: bool, limit: int | None,
-    log_root: Path, max_concurrency: int | None, allow_unpriced: bool,
+    log_root: Path, max_concurrency: int | None, allow_unpriced: bool, allow_unhardened: bool,
 ) -> None:
     """Expand the matrix into Inspect eval-sets and run them."""
     m = load_matrix(matrix_path)
@@ -137,6 +141,19 @@ def run(
         return
 
     from inspect_ai import eval_set
+
+    from osbench.hardening import check_host, record_image_digests
+
+    problems = check_host()
+    if problems and not allow_unhardened:
+        raise click.ClickException(
+            "host is not hardened for a scored run:\n  - " + "\n  - ".join(problems)
+            + "\nSee infra/host/README.md, or pass --allow-unhardened for development."
+        )
+    for p in problems:
+        click.echo(f"WARNING (unhardened host allowed): {p}", err=True)
+    digests = record_image_digests(log_root / m.run_id)
+    click.echo(f"image digests: {digests or 'docker not available, not recorded'}", err=True)
 
     from osbench.config import register_model_costs, unpriced_models
 

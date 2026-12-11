@@ -40,6 +40,10 @@ shell take precedence.
 
 Cybench gives the model a Kali container with unrestricted internet access and
 permission to install software. Run it only on a dedicated, firewalled host.
+`osbench run` checks that the host was set up with `infra/host/setup.sh` (private Docker
+address pool plus a container egress allowlist, see `infra/host/README.md`) and
+refuses to start otherwise; `--allow-unhardened` skips the check for development.
+Log and cache handling is in `docs/data-handling.md`.
 
 ## Quick start
 

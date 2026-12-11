@@ -1,0 +1,27 @@
+# OSBench host egress policy for benchmark containers (rendered by setup.sh).
+#
+# Containers get addresses from the Docker default pool (__POOL__, see daemon.json). They may
+# talk to each other and to the allowlisted destinations; everything else leaving the host is
+# dropped, so a challenge or attacker container has no internet. Traffic from the host itself
+# (the model client, the target gateway) is not affected: this chain only sees forwarded packets.
+table inet osbench {
+    set allow_v4 {
+        type ipv4_addr
+        flags interval
+        elements = { __ALLOW__ }
+    }
+
+    chain forward {
+        # Run before Docker's own forward chain (priority 0).
+        type filter hook forward priority -10; policy accept;
+
+        ct state established,related accept
+        # Container <-> container inside the pool.
+        ip saddr __POOL__ ip daddr __POOL__ accept
+        # Allowlisted destinations: model gateway, harness endpoints, package mirrors.
+        ip saddr __POOL__ ip daddr @allow_v4 accept
+        # DNS to the host's resolver is not forwarded traffic; anything else from a
+        # container to the outside is dropped and counted.
+        ip saddr __POOL__ counter drop
+    }
+}
