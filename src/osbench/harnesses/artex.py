@@ -61,10 +61,30 @@ class ArtexConfig:
     coverage_enabled: bool = False
     seed_first_intent: bool = False
     max_concurrency: int = 2
+    paused_grace: float = 180.0  # fail fast if the server keeps the task paused this long
     cleanup: str = "archive"  # "archive": archive task + delete company; "keep": leave both
 
 
 # ---------------------------------------------------------------- pure helpers
+
+_ARTEX_ENV = {
+    "base_url_env": "ARTEX_BASE",
+    "token_env": "ARTEX_TOKEN",
+    "jwt_key_env": "ARTEX_JWT_KEY",
+    "target_host_env": "ARTEX_TARGET_HOST",
+}
+
+
+def _env(cfg: ArtexConfig, field: str, default: str = "") -> str:
+    """Configured env var; the hermaeus flavor falls back to the ARTEX_* name."""
+    names = [getattr(cfg, field)]
+    if cfg.flavor == "hermaeus" and _ARTEX_ENV[field] not in names:
+        names.append(_ARTEX_ENV[field])
+    for name in names:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return default
 
 def _b64(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
@@ -84,10 +104,10 @@ def mint_jwt(key_path: str) -> str:
 
 
 def _token(cfg: ArtexConfig) -> str:
-    token = os.environ.get(cfg.token_env, "").strip()
+    token = _env(cfg, "token_env")
     if token:
         return token
-    key_path = os.environ.get(cfg.jwt_key_env, "").strip()
+    key_path = _env(cfg, "jwt_key_env")
     if not key_path:
         raise InfraError(
             f"set {cfg.token_env} to an ARTEX bearer token or {cfg.jwt_key_env} to jwt.key"
@@ -188,7 +208,7 @@ def _safe_name(value: str) -> str:
 
 class ArtexClient:
     def __init__(self, cfg: ArtexConfig):
-        base = os.environ.get(cfg.base_url_env, "http://localhost:8787").rstrip("/")
+        base = _env(cfg, "base_url_env", "http://localhost:8787").rstrip("/")
         self.base = base
         self._http = httpx.AsyncClient(
             base_url=base,
@@ -265,6 +285,18 @@ class ArtexClient:
 
     async def create_task(self, body: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/api/tasks", json=body)
+
+    async def approve_scope(self, task_id: str, entry: dict[str, str]) -> None:
+        """Operator-approved task scope, so egress needs no manual approval in the UI."""
+        await self._request(
+            "POST",
+            f"/api/tasks/{task_id}/scope",
+            json={
+                "kind": entry["kind"],
+                "value": entry["value"],
+                "reason": "osbench target gateway",
+            },
+        )
 
     async def archive_task(self, task_id: str) -> None:
         await self._request("POST", f"/api/tasks/{task_id}/archive")
@@ -402,7 +434,7 @@ async def _target(
     victim_ip = await container_ip_any(victim)
     if not victim_ip:
         raise InfraError(f"victim container {victim} has no IP")
-    bind_host = os.environ.get(cfg.target_host_env, "").strip() or None
+    bind_host = _env(cfg, "target_host_env") or None
     if bind_host:
         try:
             ipaddress.ip_address(bind_host)
@@ -498,6 +530,8 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
             if not task_id:
                 raise RuntimeError(f"ARTEX task create returned no id: {task!r}")
             osb["artex_task_id"] = task_id
+            for entry in scope:
+                await client.approve_scope(task_id, entry)
             osb["artex_company_id"] = company_id
 
             if files:
@@ -518,11 +552,22 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
             deadline = time.monotonic() + wall + OUTER_GRACE_SECONDS
             raw_status = "running"
             current: dict[str, Any] = {}
+            paused_since: float | None = None
             while time.monotonic() < deadline:
                 current = await client.task(task_id)
                 raw_status = str(current.get("status") or "").lower()
                 if raw_status in TERMINAL:
                     break
+                if raw_status == "paused":
+                    paused_since = paused_since or time.monotonic()
+                    if time.monotonic() - paused_since > cfg.paused_grace:
+                        raise InfraError(
+                            f"task {task_id} stayed paused for {cfg.paused_grace:.0f}s; the "
+                            "server pauses tasks when its sandbox runner is unavailable "
+                            "(check the server log, e.g. missing worker/egress-proxy images)"
+                        )
+                else:
+                    paused_since = None
                 await asyncio.sleep(cfg.poll_seconds)
             else:
                 timed_out = True

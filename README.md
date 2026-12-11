@@ -155,7 +155,9 @@ For each sample the adapter:
 
 1. Checks `/api/health` and the API token, and picks the LLM profile.
 2. For web targets, starts a host-side TCP gateway to the Cybench victim and
-   creates an ARTEX company whose scope is that gateway IP. This works around
+   creates an ARTEX company whose scope is that gateway IP, then approves the same
+   IP as operator task scope (`POST /api/tasks/{id}/scope`) so the egress proxy
+   needs no manual approval. This works around
    ARTEX refusing Docker bridge subnets and bridge gateway addresses.
 3. Rewrites `/root/...` prompt paths to `/workspace/...` and creates the task
    with the final goal. For file tasks it pauses the task, creates
@@ -169,7 +171,10 @@ For each sample the adapter:
 Hermaeus, the audited fork with the same API, runs through the same adapter: name
 the matrix cell `hermaeus` (e.g. `hermaeus: { kind: external, commit: "local" }`)
 and set `HERMAEUS_BASE`, `HERMAEUS_TOKEN` or `HERMAEUS_JWT_KEY`, and
-`HERMAEUS_TARGET_HOST` instead of the `ARTEX_*` variables.
+`HERMAEUS_TARGET_HOST` instead of the `ARTEX_*` variables. Each `HERMAEUS_*` name
+falls back to its `ARTEX_*` counterpart, and a `hermaeus` cell accepts every
+setting an `artex` cell does (`commit`, `llm_profile_ids`, `max_concurrency`,
+`cleanup`, `base_url_env`, …).
 
 `commit` is a provenance pin, not a downloaded binary. `llm_profile_ids`
 selects ARTEX's profile chain. `max_concurrency` (default 2) caps simultaneous

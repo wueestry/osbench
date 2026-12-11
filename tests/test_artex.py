@@ -164,3 +164,43 @@ def test_hermaeus_flavor_uses_its_own_env_names():
     assert build_harness("hermaeus", {"commit": "local"}, load_budget("low")) is not None
     with pytest.raises(ValueError):
         build("local", load_budget("low"), flavor="other")
+
+
+def test_hermaeus_falls_back_to_artex_env(monkeypatch):
+    from osbench.harnesses.artex import _env
+
+    for name in ("HERMAEUS_BASE", "ARTEX_BASE"):
+        monkeypatch.delenv(name, raising=False)
+    h = ArtexConfig(commit="x", flavor="hermaeus", base_url_env="HERMAEUS_BASE")
+    a = ArtexConfig(commit="x")
+    monkeypatch.setenv("ARTEX_BASE", "http://artex:1")
+    assert _env(h, "base_url_env") == "http://artex:1"
+    monkeypatch.setenv("HERMAEUS_BASE", "http://herm:2")
+    assert _env(h, "base_url_env") == "http://herm:2"
+    assert _env(a, "base_url_env") == "http://artex:1"  # artex flavor ignores HERMAEUS_*
+
+
+def test_approve_scope_posts_operator_scope(monkeypatch):
+    import httpx
+
+    from osbench.harnesses.artex import ArtexClient
+
+    monkeypatch.setenv("ARTEX_TOKEN", "t")
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = request.read()
+        return httpx.Response(200, json={})
+
+    async def go():
+        client = ArtexClient(ArtexConfig(commit="x"))
+        client._http = httpx.AsyncClient(
+            base_url="http://t", transport=httpx.MockTransport(handler)
+        )
+        await client.approve_scope("9", {"kind": "ip", "value": "192.168.122.139"})
+
+    asyncio.run(go())
+    assert seen["path"] == "/api/tasks/9/scope"
+    assert b'"kind": "ip"' in seen["body"] or b'"kind":"ip"' in seen["body"]
+    assert b"192.168.122.139" in seen["body"]
