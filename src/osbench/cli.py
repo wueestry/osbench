@@ -92,6 +92,23 @@ def main() -> None:
     _load_dotenv()
 
 
+DISPLAYS = ("plain", "rich", "log", "conversation", "full", "none")
+
+
+def display_option(fn):
+    """`--display`: Inspect's terminal display. Defaults to `plain`.
+
+    Inspect's default full-screen display hangs the startup of a full Cybench run in a tmux
+    terminal (the panel flashes up and disappears while sandboxes are prepared, and the run
+    never starts); `plain` completes the same startup. INSPECT_DISPLAY overrides the default.
+    """
+    return click.option(
+        "--display", type=click.Choice(DISPLAYS), default="plain", show_default=True,
+        envvar="INSPECT_DISPLAY",
+        help="Inspect terminal display. `full` is the interactive panel and can hang a full run.",
+    )(fn)
+
+
 def effective_max_samples(cli_value: int | None, m: Matrix) -> int | None:
     """Concurrent samples: the CLI value wins over matrix `max_concurrency.total_samples`."""
     if cli_value is not None and cli_value < 1:
@@ -118,9 +135,11 @@ def effective_max_samples(cli_value: int | None, m: Matrix) -> int | None:
     "--allow-unhardened", is_flag=True,
     help="Run on a host that has not been hardened (see infra/host/). Development only.",
 )
+@display_option
 def run(
     matrix_path: Path, dry_run: bool, cells: tuple[str, ...], resume: bool, limit: int | None,
     log_root: Path, max_concurrency: int | None, allow_unpriced: bool, allow_unhardened: bool,
+    display: str,
 ) -> None:
     """Expand the matrix into Inspect eval-sets and run them."""
     m = load_matrix(matrix_path)
@@ -175,6 +194,7 @@ def run(
             log_dir=str(log_dir),
             epochs=m.epochs,
             max_samples=max_samples,
+            display=display,
             limit=limit,
             retry_attempts=2,
             fail_on_error=False,
@@ -243,7 +263,8 @@ def report(run_id: str, fmt: str, log_root: Path) -> None:
     "--max-concurrency", "-j", type=int, default=None,
     help="Samples (problems) run at the same time (default: Inspect's default).",
 )
-def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None) -> None:
+@display_option
+def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None, display: str) -> None:
     """2 Cybench tasks x harnesses x 1 model, 1 epoch."""
     from inspect_ai import eval as inspect_eval
     from inspect_ai.model import get_model
@@ -263,4 +284,4 @@ def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None) -
             budget=load_budget("low"),
         )
         inspect_eval(task, model=get_model(model), log_dir=f"logs/smoke/{h}", epochs=1,
-                     max_samples=max_samples)
+                     max_samples=max_samples, display=display)

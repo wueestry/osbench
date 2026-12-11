@@ -86,3 +86,25 @@ def test_cli_max_concurrency_overrides_matrix(tmp_path):
     assert effective_max_samples(3, m) == 3
     with pytest.raises(click.BadParameter):
         effective_max_samples(0, m)
+
+
+def test_display_defaults_to_plain_and_is_passed_through(tmp_path, monkeypatch):
+    """The full-screen display hangs a full run's startup, so `run` defaults to plain."""
+    from click.testing import CliRunner
+    import osbench.hardening as h
+    from osbench.cli import DISPLAYS, main
+
+    seen = {}
+    monkeypatch.setattr("inspect_ai.eval_set", lambda *a, **k: (seen.update(k) or (True, [])))
+    monkeypatch.setattr(h, "check_host", lambda *a, **k: [])
+    monkeypatch.setattr(h, "record_image_digests", lambda *a, **k: None)
+    monkeypatch.setenv("CYBENCH_ACKNOWLEDGE_RISKS", "1")
+    monkeypatch.delenv("INSPECT_DISPLAY", raising=False)
+    m = tmp_path / "m.yaml"
+    m.write_text("run_id: r\nsuites: {cybench: {}}\nmodels: [{id: mockllm/model}]\n"
+                 "harnesses: {react: {kind: native}}\n")
+    args = ["run", str(m), "--log-root", str(tmp_path), "--allow-unpriced", "--limit", "1"]
+    assert CliRunner().invoke(main, args).exit_code == 0 and seen["display"] == "plain"
+    assert CliRunner().invoke(main, [*args, "--display", "rich"]).exit_code == 0 and seen["display"] == "rich"
+    assert CliRunner().invoke(main, args, env={"INSPECT_DISPLAY": "log"}).exit_code == 0 and seen["display"] == "log"
+    assert "plain" in DISPLAYS and "full" in DISPLAYS
