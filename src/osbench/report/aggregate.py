@@ -1,6 +1,7 @@
 """Inspect .eval logs -> results rows and outcome classification."""
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -151,6 +152,8 @@ def sample_row(log: EvalLog, sample: EvalSample, run_id: str, config_hash: str,
         "harness_settings": osb.get("harness_settings"),
         "model": model,
         "wire_format": osb.get("wire_format"),
+        "generation_settings": json.dumps(osb.get("generation_settings") or {}, sort_keys=True, default=str),
+        "deviations": json.dumps(osb.get("deviations") or [], sort_keys=True, default=str),
         "epoch": sample.epoch,
         "outcome": outcome,
         "flag_reported": bool(smeta.get("flag_reported")),
