@@ -130,11 +130,17 @@ def task_status(raw: str, *, timed_out: bool = False) -> Status:
 
 def usage_from_outcome(outcome: dict[str, Any]) -> Usage:
     tokens = outcome.get("tokens") or {}
+    cache_read = int(tokens.get("cache_read_tokens") or 0)
+    cache_write = int(tokens.get("cache_write_tokens") or 0)
+    # The server's input_tokens already includes cache reads and writes (see its
+    # TaskLLMSpend). Reports follow Inspect's convention, where input excludes
+    # them, so cost = input*p_in + cache_read*p_read + cache_write*p_write holds.
+    fresh = max(0, int(tokens.get("input_tokens") or 0) - cache_read - cache_write)
     return Usage(
-        input_tokens=int(tokens.get("input_tokens") or 0),
+        input_tokens=fresh,
         output_tokens=int(tokens.get("output_tokens") or 0),
-        cache_read_tokens=int(tokens.get("cache_read_tokens") or 0),
-        cache_write_tokens=int(tokens.get("cache_write_tokens") or 0),
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
         n_calls=0,
     )
 

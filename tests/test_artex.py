@@ -57,7 +57,7 @@ def test_usage_and_tool_calls():
                     "cache_read_tokens": 3, "cache_write_tokens": 2},
          "tool_calls": 7}
     )
-    assert usage.input_tokens == 100
+    assert usage.input_tokens == 95  # 100 minus cache read 3 and write 2
     assert usage.output_tokens == 40
     assert usage.cache_read_tokens == 3
     assert usage.cache_write_tokens == 2
@@ -204,3 +204,8 @@ def test_approve_scope_posts_operator_scope(monkeypatch):
     assert seen["path"] == "/api/tasks/9/scope"
     assert b'"kind": "ip"' in seen["body"] or b'"kind":"ip"' in seen["body"]
     assert b"192.168.122.139" in seen["body"]
+
+
+def test_usage_input_never_negative():
+    usage = usage_from_outcome({"tokens": {"input_tokens": 5, "cache_read_tokens": 9}})
+    assert usage.input_tokens == 0
