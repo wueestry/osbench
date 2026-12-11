@@ -38,3 +38,19 @@ def test_html_is_escaped_and_complete():
     assert "&lt;script&gt;" in html and "<svg" in html and "Table view" in html
     md = render_markdown(df, "r")
     assert "Pairwise comparisons" in md and "Exclusions and deviations" in md and "DEVIATION" in md
+
+
+def test_deviations_and_settings_render():
+    import json
+    from osbench.report.render import deviations_table, settings_table
+
+    dev = [{"setting": "temperature", "requested": 0.2, "status": "not_applied", "detail": "no knob"}]
+    df = _df().assign(
+        generation_settings=json.dumps({"temperature": 0.2}),
+        deviations=lambda d: [json.dumps(dev) if h == "artex" else "[]" for h in d.harness],
+    )
+    t = deviations_table(df)
+    assert list(t.harness.unique()) == ["artex"] and t.samples.iloc[0] == 6
+    assert "temperature=0.2" in settings_table(df)["requested settings"].iloc[0]
+    assert "Settings not equalised" in render_markdown(df, "r")
+    assert "Settings not equalised" in render_html(df, "r")

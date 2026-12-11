@@ -11,6 +11,7 @@ from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import LimitExceededError
 
 from osbench.harnesses.base import InfraError
+from osbench.harnesses.settings import native_deviations, requested, wire_format
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +36,17 @@ def native_adapter(
         model = get_model()
         model_id = str(model)
         osb = state.metadata.setdefault("osbench", {})
+        asked = requested(model.config)
+        osb.update(
+            generation_settings=asked,
+            deviations=native_deviations(harness, asked),
+        )
         osb.update(
             harness=harness,
             harness_version=harness_version,
             harness_settings=settings or {},
             model=model_id,
-            wire_format="inspect",
+            wire_format=wire_format(model),
             status="completed",
         )
         t0 = time.monotonic()

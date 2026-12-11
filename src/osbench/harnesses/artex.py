@@ -32,6 +32,7 @@ from inspect_ai.util import sandbox
 
 from osbench.config import Budget, load_prices
 from osbench.harnesses.base import InfraError, Status, Usage
+from osbench.harnesses.settings import artex_deviations, requested
 from osbench.net.docker_net import container_ip_any, resolve_service_container
 from osbench.net.target_gateway import TargetGateway, start_gateway
 
@@ -524,6 +525,16 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
             health = await client.preflight()
             osb["artex_health"] = health
             profile_ids = await client.pick_profile(cfg.llm_profile_ids)
+            profile = next(
+                (p for p in await client.profiles() if str(p.get("id")) == str(profile_ids[0])), None
+            )
+            asked = requested(get_model().config)
+            osb.update(
+                generation_settings=asked,
+                deviations=artex_deviations(asked, profile),
+                wire_format=str((profile or {}).get("format") or "artex"),
+                llm_profile={k: (profile or {}).get(k) for k in ("id", "model", "format", "reasoning_effort", "max_tokens")},
+            )
             files = dict(osb.get("files") or {})
             target_meta = osb.get("target") or {}
             gateway, target_url, scope = await _target(cfg, target_meta)
