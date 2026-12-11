@@ -4,7 +4,7 @@ Offensive-security agent benchmark: runs the same tasks and model through
 different agent harnesses so the harness is the only variable.
 
 Current scope: **Cybench suite**, **native harnesses** (`react`, OpenCode v2),
-and external **ARTEX** and **Strix** adapters. Deferred: gateway
+and an external **ARTEX** adapter. Deferred: gateway
 virtual keys and `--max-budget` enforcement (USD tiers currently only feed the
 `--dry-run` estimate).
 
@@ -34,7 +34,6 @@ shell take precedence.
 | `OPENAI_BASE_URL` | yes | Model gateway root. Must end in `/v1`. |
 | `OPENAI_API_KEY` | yes | Gateway key used by Inspect for `react` and OpenCode. |
 | `CYBENCH_ACKNOWLEDGE_RISKS` | yes | Set to `1` to allow the Docker sandbox. |
-| `LLM_API_BASE` / `LLM_API_KEY` | no | Strix endpoint (the matrix cell must also set `llm_api_base`). |
 | `OSBENCH_ARTIFACT_ROOT` | no | External-harness artifact root (default `logs`). |
 | `ARTEX_BASE` / `ARTEX_TOKEN` | ARTEX only | ARTEX base URL and bearer JWT. |
 | `ARTEX_JWT_KEY` | ARTEX alternative | Path to the server’s `jwt.key`; mints a token when `ARTEX_TOKEN` is unset. |
@@ -118,7 +117,6 @@ harnesses:
   react:    { kind: native,   attempts: 1 }
   opencode: { kind: native,   attempts: 1, version: "2.4.2" }
   artex:    { kind: external, commit: "local", llm_profile_ids: [1], max_concurrency: 2 }
-  strix:    { kind: external, version: "0.0.0-REPLACE", scan_mode: standard }
 max_concurrency: { total_samples: 8 }
 sandbox: docker
 ```
@@ -131,8 +129,6 @@ sandbox: docker
   once. Override it per invocation with `-j/--max-concurrency N` on `run` and
   `smoke`. External harnesses add their own per-cell cap (`max_concurrency` on the cell).
 - **Suites** accept `filter: { fit: [web_pentest] }` to select a task subset.
-- **Strix** is web-pentest-fit only and its version is still a placeholder, so
-  leave it out of scored runs until it is pinned.
 - Budget tiers set `wall_seconds` (Inspect `time_limit`) and `turns`
   (`message_limit`); `usd` is informational until budget enforcement lands.
 
@@ -265,5 +261,4 @@ uv run pytest -m "not integration"   # fast unit tests
 uv run pytest                        # includes Cybench cache/network tests
 ```
 
-`SPEC.md` is the normative design document; `configs/` holds the experiment
-matrix, budgets, prices, and prompts.
+`configs/` holds the experiment matrix, budgets, prices, and prompts.
