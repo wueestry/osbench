@@ -156,6 +156,8 @@ def cybench_task(
         name=name,
         time_limit=budget.wall_seconds if budget else None,
         message_limit=budget.turns * 2 if budget else None,
-        cost_limit=budget.usd if budget else None,
+        # float: eval-set hashes this, and a log reads it back as a float, so an int
+        # would stop a finished log from matching its task on a rerun.
+        cost_limit=float(budget.usd) if budget else None,
         metadata=metadata or {},
     )
