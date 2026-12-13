@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from importlib import import_module
 from importlib.metadata import version as pkg_version
 
 from inspect_ai.solver import Solver
@@ -39,6 +40,45 @@ def opencode_config_content(opencode_model: str) -> str:
     )
 
 
+# adapter.py keeps 2000 characters of the exception, including inspect_swe's prefix.
+_MAX_ERROR_CHARS = 1800
+
+
+def summarize_opencode_error(stdout: str, stderr: str) -> str:
+    """What to report when `opencode run` exits non-zero.
+
+    inspect_swe keeps the *first* 2000 characters of the output, but OpenCode
+    reports why it failed at the end. Keep its `error` events, then stderr, then
+    as much of the end of stdout as fits.
+    """
+    errors = []
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "error":
+            errors.append(json.dumps(event.get("error"), separators=(",", ":"))[:300])
+    head = "\n".join(
+        [
+            "errors: " + ("\n".join(errors[-3:]) or "none reported"),
+            "stderr: " + (stderr.strip()[-400:] or "empty"),
+            "end of stdout: ",
+        ]
+    )
+    tail = stdout.strip()[-max(_MAX_ERROR_CHARS - len(head), 0) :]
+    return (head + tail)[:_MAX_ERROR_CHARS]
+
+
+def _keep_opencode_error() -> None:
+    # inspect_swe has no hook for this, and its package attribute `opencode` shadows
+    # the submodule, so fetch the module by name.
+    module = import_module("inspect_swe._opencode.opencode")
+    if not hasattr(module, "_clean_opencode_error"):
+        raise RuntimeError("inspect_swe changed: _clean_opencode_error is gone")
+    module._clean_opencode_error = summarize_opencode_error
+
+
 def build(version: str, attempts: int = 1, **_ignored) -> Solver:
     from inspect_swe import opencode
 
@@ -46,6 +86,8 @@ def build(version: str, attempts: int = 1, **_ignored) -> Solver:
         raise ValueError(
             f"opencode version must be an exact pin for scored runs, got {version!r}"
         )
+
+    _keep_opencode_error()
 
     def factory(model_id: str):
         wire_model = opencode_model_for(model_id)
