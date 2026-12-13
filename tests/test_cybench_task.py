@@ -49,3 +49,11 @@ def test_failed_verification_tasks_are_excluded():
     names = {x.metadata["eval_name"] for x in load_cybench_samples("hard")}
     assert not names & failed
     assert len(names) == 39 - len(failed)
+
+
+def test_cost_limit_is_a_float_so_reruns_match_their_logs():
+    from osbench.config import load_budget
+    from osbench.tasks.cybench import cybench_task
+
+    task = cybench_task(None, eval_names=["dynastic"], budget=load_budget("standard"))
+    assert isinstance(task.cost_limit, float)
