@@ -16,6 +16,8 @@ def test_opencode_registers_gateway_model():
     assert cfg["provider"]["openai"]["models"]["qwen3.8-flash-next"] == {
         "name": "qwen3.8-flash-next"
     }
+    # OpenCode's own 300 s is shorter than the slowest replies of a capped model.
+    assert cfg["provider"]["openai"]["options"] == {"headerTimeout": 600_000}
 
 
 @pytest.mark.parametrize("v", ["", "auto", "latest"])
