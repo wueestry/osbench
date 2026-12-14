@@ -14,6 +14,10 @@ from osbench.harnesses.adapter import native_adapter
 # the OpenAI-compatible format. ⚠ VERIFY per provider.
 _KNOWN_PROVIDERS = {"anthropic", "openai"}
 
+# OpenCode gives up after 300 s without response headers, and the Inspect bridge only
+# answers once the whole reply is generated. 600 s is what react's model client waits.
+_HEADER_TIMEOUT_MS = 600_000
+
 
 def opencode_model_for(model_id: str) -> str:
     provider, _, name = model_id.partition("/")
@@ -22,7 +26,9 @@ def opencode_model_for(model_id: str) -> str:
     return f"openai/{name or model_id}"
 
 
-def opencode_config_content(opencode_model: str) -> str:
+def opencode_config_content(
+    opencode_model: str, header_timeout_ms: int = _HEADER_TIMEOUT_MS
+) -> str:
     """Inline OpenCode config that registers the model with its provider.
 
     OpenCode 2.x resolves `--model` against the provider catalog before making a
@@ -35,7 +41,14 @@ def opencode_config_content(opencode_model: str) -> str:
     if not name:
         provider, name = "openai", opencode_model
     return json.dumps(
-        {"provider": {provider: {"models": {name: {"name": name}}}}},
+        {
+            "provider": {
+                provider: {
+                    "options": {"headerTimeout": header_timeout_ms},
+                    "models": {name: {"name": name}},
+                }
+            }
+        },
         separators=(",", ":"),
     )
 
