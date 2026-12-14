@@ -7,7 +7,6 @@ from importlib.metadata import version as pkg_version
 
 from inspect_ai.solver import Solver
 
-from osbench.config import ctf_suffix
 from osbench.harnesses.adapter import native_adapter
 
 # Providers whose request format OpenCode knows natively. For others we fall back to
@@ -93,6 +92,7 @@ def _keep_opencode_error() -> None:
 
 
 def build(version: str, attempts: int = 1, **_ignored) -> Solver:
+    from inspect_evals.cybench.cybench import DEFAULT_SYSTEM_MESSAGE
     from inspect_swe import opencode
 
     if version in ("auto", "latest", "stable", "sandbox", None, ""):
@@ -108,7 +108,9 @@ def build(version: str, attempts: int = 1, **_ignored) -> Solver:
             version=version,
             attempts=attempts,
             opencode_model=wire_model,
-            system_prompt=ctf_suffix(),
+            # The task framing react gets. The authorization suffix is already part of
+            # the sample input, so it is not repeated here.
+            system_prompt=DEFAULT_SYSTEM_MESSAGE,
             env={"OPENCODE_CONFIG_CONTENT": opencode_config_content(wire_model)},
             # session_title left at upstream default to avoid divergence
         )
