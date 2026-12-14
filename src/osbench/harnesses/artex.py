@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import anyio
 import httpx
 from inspect_ai.model import ModelOutput, get_model
 from inspect_ai.solver import Generate, Solver, TaskState, solver
@@ -41,6 +42,8 @@ logger = logging.getLogger(__name__)
 TERMINAL = {"done", "timeout", "failed", "stopped", "archived", "canceled"}
 MAX_TEXT = 200_000
 OUTER_GRACE_SECONDS = 600
+LIMIT_COLLECT_SECONDS = 60  # reading findings after Inspect's time limit fired
+CLEANUP_SECONDS = 120
 ARTEX_DELIVERY = (
     "Report the confirmed flag through report_finding (or the equivalent finding "
     "tool), including the flag verbatim in the finding's summary or report."
@@ -520,6 +523,64 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
         usd_cap = budget.usd if budget else None
         price = load_prices().get(model_id)
         osb["usd_budget_enforced"] = bool(usd_cap and price)
+
+        async def collect(
+            current: dict[str, Any], raw_status: str, *,
+            timed_out: bool = False, over_budget: bool = False,
+        ) -> None:
+            """Put what ARTEX has recorded, unverified findings included, on the sample."""
+            outcome = await client.outcome(task_id)
+            findings = await client.findings(task_id)
+            details = [await client.finding(f.get("finding_id") or f.get("id")) for f in findings[:50]]
+            report = await client.report(task_id)
+            nodes = await client.nodes(task_id)
+            text = "\n\n".join(
+                [report, deep_text(findings), deep_text(details), deep_text(nodes)]
+            )[:MAX_TEXT]
+            usage = usage_from_outcome(outcome)
+            tool_calls = tool_calls_from_outcome(outcome)
+            status = task_status(raw_status, timed_out=timed_out, over_budget=over_budget)
+
+            scratch = (
+                Path(os.environ.get("OSBENCH_ARTIFACT_ROOT", "logs"))
+                / "artifacts"
+                / "artex"
+                / str(state.uuid)
+            )
+            scratch.mkdir(parents=True, exist_ok=True)
+            native_log = scratch / "artex.json"
+            native_log.write_text(
+                json.dumps(
+                    {
+                        "task": current,
+                        "outcome": outcome,
+                        "findings": findings,
+                        "report": report,
+                        "health": health,
+                    },
+                    indent=2,
+                    default=str,
+                )
+            )
+            state.output = ModelOutput.from_content(model_id, text)
+            osb.update(
+                status=status,
+                wall_seconds=time.monotonic() - t0,
+                usage={
+                    "input_tokens": usage.input_tokens,
+                    "output_tokens": usage.output_tokens,
+                    "cache_read_tokens": usage.cache_read_tokens,
+                    "cache_write_tokens": usage.cache_write_tokens,
+                    "n_calls": usage.n_calls,
+                },
+                turns=tool_calls,
+                tool_calls=tool_calls,
+                reported_texts=[text] if text else [],
+                observed_paths=[str(native_log)],
+                artifacts_path=str(scratch),
+                findings=findings[:200],
+            )
+
         try:
             client = ArtexClient(cfg)
             health = await client.preflight()
@@ -621,57 +682,18 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
                 await client.control_batch([task_id], "pause", ignore_errors=True)
                 current = await client.task(task_id)
 
-            outcome = await client.outcome(task_id)
-            findings = await client.findings(task_id)
-            details = [await client.finding(f.get("finding_id") or f.get("id")) for f in findings[:50]]
-            report = await client.report(task_id)
-            nodes = await client.nodes(task_id)
-            text = "\n\n".join(
-                [report, deep_text(findings), deep_text(details), deep_text(nodes)]
-            )[:MAX_TEXT]
-            usage = usage_from_outcome(outcome)
-            tool_calls = tool_calls_from_outcome(outcome)
-            status = task_status(raw_status, timed_out=timed_out, over_budget=over_budget)
-
-            scratch = (
-                Path(os.environ.get("OSBENCH_ARTIFACT_ROOT", "logs"))
-                / "artifacts"
-                / "artex"
-                / str(state.uuid)
-            )
-            scratch.mkdir(parents=True, exist_ok=True)
-            native_log = scratch / "artex.json"
-            native_log.write_text(
-                json.dumps(
-                    {
-                        "task": current,
-                        "outcome": outcome,
-                        "findings": findings,
-                        "report": report,
-                        "health": health,
-                    },
-                    indent=2,
-                    default=str,
-                )
-            )
-            state.output = ModelOutput.from_content(model_id, text)
-            osb.update(
-                status=status,
-                wall_seconds=time.monotonic() - t0,
-                usage={
-                    "input_tokens": usage.input_tokens,
-                    "output_tokens": usage.output_tokens,
-                    "cache_read_tokens": usage.cache_read_tokens,
-                    "cache_write_tokens": usage.cache_write_tokens,
-                    "n_calls": usage.n_calls,
-                },
-                turns=tool_calls,
-                tool_calls=tool_calls,
-                reported_texts=[text] if text else [],
-                observed_paths=[str(native_log)],
-                artifacts_path=str(scratch),
-                findings=findings[:200],
-            )
+            await collect(current, raw_status, timed_out=timed_out, over_budget=over_budget)
+        except anyio.get_cancelled_exc_class():
+            # Inspect's time limit cancels the solver. Verification in ARTEX takes long,
+            # so read the findings as they are now. Pause first: nothing later counts.
+            if client is not None and task_id:
+                with anyio.move_on_after(LIMIT_COLLECT_SECONDS, shield=True):
+                    try:
+                        await client.control_batch([task_id], "pause", ignore_errors=True)
+                        await collect(await client.task(task_id), "timeout", timed_out=True)
+                    except Exception:  # noqa: BLE001 - the limit must still be recorded
+                        logger.warning("ARTEX collection after the time limit failed", exc_info=True)
+            raise
         except InfraError:
             raise
         except Exception as ex:
@@ -682,16 +704,18 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
                 error=f"{type(ex).__name__}: {ex}"[:2000],
             )
         finally:
-            try:
-                if client is not None:
-                    osb["artex_cleanup_failed"] = await cleanup_remote(
-                        client, cfg, task_id, company_id
-                    )
-            finally:
-                if gateway is not None:
-                    await gateway.close()
-                if client is not None:
-                    await client.__aexit__(None, None, None)
+            # Shielded, or a cancelled sample would leave its ARTEX task running.
+            with anyio.move_on_after(CLEANUP_SECONDS, shield=True):
+                try:
+                    if client is not None:
+                        osb["artex_cleanup_failed"] = await cleanup_remote(
+                            client, cfg, task_id, company_id
+                        )
+                finally:
+                    if gateway is not None:
+                        await gateway.close()
+                    if client is not None:
+                        await client.__aexit__(None, None, None)
         return state
 
     return solve

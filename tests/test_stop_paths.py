@@ -128,3 +128,42 @@ def test_artex_without_a_price_does_not_enforce_usd(artex_env):
     sample, row = _run_artex(artex_env, usd=0.01)
     assert sample.metadata["osbench"]["usd_budget_enforced"] is False
     assert row.outcome != "budget_exhausted"
+
+
+class YieldingArtex(FakeArtex):
+    """Yields to the event loop like the real HTTP client, so cancellation can hit any call."""
+
+    async def control_batch(self, ids, action, *, ignore_errors=False):
+        await asyncio.sleep(0)
+        await super().control_batch(ids, action, ignore_errors=ignore_errors)
+
+    async def findings(self, task_id):
+        await asyncio.sleep(0)
+        return await super().findings(task_id)
+
+    async def archive_task(self, task_id):
+        await asyncio.sleep(0)
+        await super().archive_task(task_id)
+
+
+@pytest.mark.parametrize(
+    "summary, outcome", [(f"flag {FLAG}", "solved"), ("no flag here", "timeout")]
+)
+def test_artex_inspect_time_limit_still_reads_unverified_findings(
+    artex_env, monkeypatch, summary, outcome
+):
+    monkeypatch.setattr(artex_mod, "ArtexClient", YieldingArtex)
+    FakeArtex.reset(
+        statuses=["running"],
+        findings=[{"finding_id": 1, "summary": summary, "verification_status": "unverified"}],
+    )
+    solver_ = artex_mod.build(
+        "local", Budget(usd=5.0, wall_seconds=30, turns=10), poll_seconds=0.01
+    )
+    task = Task(dataset=[_sample()], solver=solver_, scorer=flag_scorer(), time_limit=1)
+    inspect_eval(task, model="mockllm/model", log_dir=str(artex_env / "logs"),
+                 display="none", fail_on_error=False)
+    row = _outcomes(artex_env / "logs")
+    assert row.outcome == outcome
+    names = [c[0] for c in FakeArtex.calls]
+    assert ("control", "pause") in FakeArtex.calls and "archive" in names

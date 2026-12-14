@@ -178,7 +178,9 @@ For each sample the adapter:
    `tasks/<id>` through the workspace API, uploads the files there (the worker
    mounts that directory as `/workspace`), and resumes.
 4. Polls `GET /api/tasks/{id}` to a terminal state, then collects findings,
-   finding details, fact nodes, and `GET /api/report?task=<id>`.
+   finding details, fact nodes, and `GET /api/report?task=<id>`. Findings count whether
+   or not ARTEX has verified them yet. When the sample's time limit fires first,
+   the adapter pauses the task and reads them then (at most 60 s).
 5. Maps `GET /api/tasks/{id}/outcome` tokens and tool calls, and writes an
    artifact log under `logs/artifacts/artex/`.
 
