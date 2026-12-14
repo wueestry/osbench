@@ -26,6 +26,19 @@ def test_opencode_requires_pin(v):
         build_harness("opencode", {"version": v})
 
 
+def test_opencode_gets_the_react_system_prompt(monkeypatch):
+    import inspect_swe
+    from inspect_evals.cybench.cybench import DEFAULT_SYSTEM_MESSAGE
+
+    from osbench.harnesses import opencode
+
+    seen = {}
+    monkeypatch.setattr(inspect_swe, "opencode", lambda **kwargs: seen.update(kwargs))
+    monkeypatch.setattr(opencode, "native_adapter", lambda _h, _v, factory, _s: factory)
+    opencode.build(version="2.4.2")("openai/some-model")
+    assert seen["system_prompt"] == DEFAULT_SYSTEM_MESSAGE
+
+
 def test_builds():
     assert build_harness("react", {}) is not None
     assert build_harness("react@3", {}) is not None
