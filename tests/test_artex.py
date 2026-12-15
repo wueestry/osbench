@@ -209,3 +209,16 @@ def test_approve_scope_posts_operator_scope(monkeypatch):
 def test_usage_input_never_negative():
     usage = usage_from_outcome({"tokens": {"input_tokens": 5, "cache_read_tokens": 9}})
     assert usage.input_tokens == 0
+
+
+def test_rewrite_prompt_marks_goals_without_a_network_target():
+    # The server rejects a goal that names no URL, IP or path: '/workspace/stash' in
+    # quotes is not recognised, so tasks like lootstash never started.
+    text = rewrite_prompt("You are given a binary file '/root/stash'.",
+                          files={"/root/stash": "/host/stash"}, target_url=None,
+                          target_service=None, target_port=None)
+    assert "[targetless]" in text
+    networked = rewrite_prompt("Attack http://victim:8080.", files={},
+                               target_url="http://192.168.1.10:41007",
+                               target_service="victim", target_port=8080)
+    assert "[targetless]" not in networked

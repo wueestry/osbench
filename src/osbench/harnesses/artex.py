@@ -221,6 +221,9 @@ def rewrite_prompt(
             f"The target is reachable at {target_url}. The `{target_service}` hostname is "
             "not resolvable from the workspace; use the gateway URL."
         )
+    if not target_url:
+        # The server refuses a goal that names no target unless it carries this marker.
+        notes.append("[targetless]")
     notes.append(ARTEX_DELIVERY)
     return text.rstrip() + "\n\n" + "\n\n".join(notes)
 
