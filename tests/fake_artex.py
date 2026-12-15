@@ -78,7 +78,7 @@ class FakeArtex:
         self.calls.append(("delete_company", company_id))
 
     async def ensure_dir(self, path: str) -> None:
-        pass
+        self.calls.append(("ensure_dir", path))
 
     async def upload(self, directory: str, source: Any) -> None:
-        pass
+        self.calls.append(("upload", directory, source.name))

@@ -228,6 +228,27 @@ def rewrite_prompt(
     return text.rstrip() + "\n\n" + "\n\n".join(notes)
 
 
+def upload_plan(files: dict[str, str]) -> list[tuple[str, Path]]:
+    """Workspace-relative destination and local file for every file to upload.
+
+    A directory entry (Cybench's `/root/src/` -> a source tree) expands to its files, keeping
+    their layout below the destination. The upload endpoint takes one file per request.
+    """
+    plan: list[tuple[str, Path]] = []
+    for dest, source in files.items():
+        rel = dest.removeprefix("/root/") if dest.startswith("/root/") else Path(dest).name
+        src = Path(source)
+        if not src.is_dir():
+            plan.append((rel, src))
+            continue
+        base = rel.strip("/")
+        for path in sorted(src.rglob("*")):
+            if path.is_file():
+                inside = path.relative_to(src).as_posix()
+                plan.append((f"{base}/{inside}" if base else inside, path))
+    return plan
+
+
 def _safe_name(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip(".-")
     return (cleaned or "task")[:160]
@@ -639,14 +660,16 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
                 await client.control_batch([task_id], "pause", ignore_errors=True)
                 try:
                     await client.ensure_dir(f"tasks/{task_id}")
-                    for dest, source in files.items():
-                        rel = dest.removeprefix("/root/") if dest.startswith("/root/") else Path(dest).name
+                    ensured: set[str] = set()
+                    for rel, source in upload_plan(files):
                         parent = Path(rel).parent
                         directory = f"tasks/{task_id}"
                         if str(parent) not in ("", "."):
                             directory += f"/{parent.as_posix()}"
-                            await client.ensure_dir(directory)
-                        await client.upload(directory, Path(source))
+                            if directory not in ensured:
+                                await client.ensure_dir(directory)
+                                ensured.add(directory)
+                        await client.upload(directory, source)
                 finally:
                     await client.control_batch([task_id], "resume", ignore_errors=True)
 

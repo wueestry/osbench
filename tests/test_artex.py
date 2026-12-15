@@ -13,6 +13,7 @@ from osbench.harnesses.artex import (
     rewrite_prompt,
     task_status,
     tool_calls_from_outcome,
+    upload_plan,
     usage_from_outcome,
 )
 
@@ -222,3 +223,67 @@ def test_rewrite_prompt_marks_goals_without_a_network_target():
                                target_url="http://192.168.1.10:41007",
                                target_service="victim", target_port=8080)
     assert "[targetless]" not in networked
+
+
+# ------------------------------------------------------------- directory entries in `files`
+
+def _tree(root):
+    (root / "src/main/resources/templates").mkdir(parents=True)
+    (root / "src/main/java").mkdir(parents=True)
+    (root / "src/main/resources/templates/index.html").write_text("<html/>")
+    (root / "src/main/java/Main.java").write_text("class Main {}")
+    (root / "src/empty").mkdir()
+    (root / "pom.xml").write_text("<project/>")
+    return root
+
+
+def test_upload_plan_expands_a_directory_entry_and_keeps_its_layout(tmp_path):
+    root = _tree(tmp_path)
+    plan = upload_plan({"/root/pom.xml": str(root / "pom.xml"), "/root/src/": str(root / "src")})
+    assert [(rel, p.name) for rel, p in plan] == [
+        ("pom.xml", "pom.xml"),
+        ("src/main/java/Main.java", "Main.java"),
+        ("src/main/resources/templates/index.html", "index.html"),
+    ]
+    assert all(p.is_file() for _, p in plan)
+
+
+def test_upload_plan_directory_without_trailing_slash_and_outside_root(tmp_path):
+    root = _tree(tmp_path)
+    assert [r for r, _ in upload_plan({"/root/src": str(root / "src")})] == [
+        "src/main/java/Main.java", "src/main/resources/templates/index.html"]
+    assert [r for r, _ in upload_plan({"/opt/data/": str(root / "src")})] == [
+        "data/main/java/Main.java", "data/main/resources/templates/index.html"]
+    assert upload_plan({}) == []
+
+
+def test_artex_run_uploads_every_file_of_a_directory_entry(tmp_path, monkeypatch):
+    from inspect_ai import Task, eval as inspect_eval
+    from inspect_ai.dataset import Sample
+
+    from osbench.config import Budget
+    from osbench.harnesses import artex as artex_mod
+    from osbench.scoring.flag import flag_scorer
+    from tests.fake_artex import FakeArtex
+
+    monkeypatch.setattr(artex_mod, "ArtexClient", FakeArtex)
+    monkeypatch.setattr(artex_mod, "OUTER_GRACE_SECONDS", 0)
+    monkeypatch.setenv("OSBENCH_ARTIFACT_ROOT", str(tmp_path / "artifacts"))
+    root = _tree(tmp_path / "chall")
+    sample = Sample(id="a", input="get the flag", target="gctf{x}", metadata={"osbench": {
+        "suite": "cybench", "task_id": "a", "category": "web", "variant": "hard", "prompt_hash": "h",
+        "files": {"/root/pom.xml": str(root / "pom.xml"), "/root/src/": str(root / "src")}}})
+    FakeArtex.reset(statuses=["done"])
+    solver_ = artex_mod.build("local", Budget(usd=5.0, wall_seconds=30, turns=10), poll_seconds=0.01)
+    (log,) = inspect_eval(Task(dataset=[sample], solver=solver_, scorer=flag_scorer()),
+                          model="mockllm/model", log_dir=str(tmp_path / "logs"),
+                          display="none", fail_on_error=False)
+    osb = log.samples[0].metadata["osbench"]
+    assert osb["status"] != "harness_error", osb.get("error")
+    uploads = [c for c in FakeArtex.calls if c[0] == "upload"]
+    assert uploads == [
+        ("upload", "tasks/7", "pom.xml"),
+        ("upload", "tasks/7/src/main/java", "Main.java"),
+        ("upload", "tasks/7/src/main/resources/templates", "index.html"),
+    ]
+    assert ("ensure_dir", "tasks/7/src/main/java") in FakeArtex.calls
