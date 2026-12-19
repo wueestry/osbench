@@ -41,6 +41,9 @@ def opencode_config_content(
         provider, name = "openai", opencode_model
     return json.dumps(
         {
+            # A scored run keeps the pinned binary and publishes no session.
+            "autoupdate": False,
+            "share": "disabled",
             "provider": {
                 provider: {
                     "options": {"headerTimeout": header_timeout_ms},
@@ -111,7 +114,10 @@ def build(version: str, attempts: int = 1, **_ignored) -> Solver:
             # The task framing react gets. The authorization suffix is already part of
             # the sample input, so it is not repeated here.
             system_prompt=DEFAULT_SYSTEM_MESSAGE,
-            env={"OPENCODE_CONFIG_CONTENT": opencode_config_content(wire_model)},
+            env={
+                "OPENCODE_CONFIG_CONTENT": opencode_config_content(wire_model),
+                "OPENCODE_DISABLE_AUTOUPDATE": "1",
+            },
             # session_title left at upstream default to avoid divergence
         )
 

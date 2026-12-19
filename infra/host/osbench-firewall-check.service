@@ -1,0 +1,7 @@
+[Unit]
+Description=Verify the OSBench container egress firewall is still loaded
+After=osbench-firewall.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/osbench/firewall.sh check

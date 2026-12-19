@@ -1,7 +1,10 @@
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+import pytest
 
 from click.testing import CliRunner
 
@@ -13,9 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _ok(tmp_path):
     marker, daemon = tmp_path / "hardened.json", tmp_path / "daemon.json"
-    marker.write_text(json.dumps({"pool": "10.200.0.0/16", "allow": "192.168.1.101"}))
+    status = tmp_path / "firewall.json"
+    marker.write_text(json.dumps({"pool": "10.200.0.0/16", "allow": "192.168.1.101", "rules_sha256": "abc"}))
     daemon.write_text(json.dumps({"default-address-pools": [{"base": "10.200.0.0/16", "size": 24}]}))
-    return marker, daemon
+    status.write_text(json.dumps({"rules_sha256": "abc", "checked_at": time.time()}))
+    return marker, daemon, status
 
 
 def test_check_host_ok(tmp_path):
@@ -23,14 +28,61 @@ def test_check_host_ok(tmp_path):
 
 
 def test_check_host_reports_each_problem(tmp_path):
-    problems = check_host(tmp_path / "missing.json", tmp_path / "nodaemon.json")
+    problems = check_host(tmp_path / "missing.json", tmp_path / "nodaemon.json", tmp_path / "nostatus")
     assert len(problems) == 2 and "setup.sh install" in problems[0]
-    marker, daemon = _ok(tmp_path)
+    marker, daemon, status = _ok(tmp_path)
     daemon.write_text("{}")
-    marker.write_text(json.dumps({"pool": "x"}))
-    assert len(check_host(marker, daemon)) == 2
+    marker.write_text(json.dumps({"pool": "x", "rules_sha256": "abc"}))
+    assert len(check_host(marker, daemon, status)) == 2
     marker.write_text("not json")
-    assert any("cannot read" in p for p in check_host(marker, daemon))
+    assert any("cannot read" in p for p in check_host(marker, daemon, status))
+
+
+@pytest.mark.parametrize(
+    ("status_text", "expected"),
+    [
+        (None, "not verified"),
+        ("not json", "cannot read"),
+        (json.dumps({"rules_sha256": "other", "checked_at": time.time()}), "differ"),
+        (json.dumps({"rules_sha256": "abc", "checked_at": time.time() - 3600}), "old"),
+    ],
+)
+def test_check_host_requires_loaded_rules(tmp_path, status_text, expected):
+    marker, daemon, status = _ok(tmp_path)
+    status.unlink() if status_text is None else status.write_text(status_text)
+    problems = check_host(marker, daemon, status)
+    assert len(problems) == 1 and expected in problems[0]
+
+
+def _netns_has_nft() -> bool:
+    try:
+        return subprocess.run(["unshare", "-rn", "nft", "list", "tables"], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(not _netns_has_nft(), reason="needs nft in an unprivileged network namespace")
+def test_firewall_status_follows_the_loaded_table(tmp_path):
+    """Runs the real scripts in a throwaway network namespace; the host is not touched."""
+    script = f"""
+        set -e
+        export OSBENCH_ETC={tmp_path} OSBENCH_RUN={tmp_path}/run
+        bash {ROOT}/infra/host/setup.sh render --allow 192.0.2.10 > {tmp_path}/osbench.nft
+        fw={ROOT}/infra/host/firewall.sh
+        bash $fw load
+        bash $fw load    # reloading replaces the table
+        bash $fw check
+        test -f {tmp_path}/run/firewall.json
+        nft add rule inet osbench forward accept
+        if bash $fw check; then exit 1; fi
+        test ! -f {tmp_path}/run/firewall.json
+        bash $fw load
+        nft delete table inet osbench
+        if bash $fw check; then exit 1; fi
+        test ! -f {tmp_path}/run/firewall.json
+    """
+    res = subprocess.run(["unshare", "-rn", "bash", "-c", script], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
 
 
 def test_image_digests_filters_by_prefix():
@@ -38,9 +90,12 @@ def test_image_digests_filters_by_prefix():
         "aisiuk/evals-cybench-agent-sandbox\t1.0.0\tsha256:aaa\tsha256:ddd",
         "ubuntu\t22.04\tsha256:bbb\t<none>",
         "hermaeus\tlocal\tsha256:ccc\t<none>",
+        "registry.example/team/artex-worker\t1\tsha256:eee\t<none>",
     ])
     got = image_digests(run=lambda _a: fake)
-    assert [g["image"] for g in got] == ["aisiuk/evals-cybench-agent-sandbox:1.0.0", "hermaeus:local"]
+    assert [g["image"] for g in got] == [
+        "aisiuk/evals-cybench-agent-sandbox:1.0.0", "hermaeus:local", "registry.example/team/artex-worker:1",
+    ]
     assert got[0]["digest"] == "sha256:ddd" and got[1]["digest"] == ""
 
 

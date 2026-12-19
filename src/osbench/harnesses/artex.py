@@ -512,6 +512,26 @@ async def _target(
     return gateway, url, [{"kind": "ip", "value": gateway.host}]
 
 
+def server_version(health: dict[str, Any], pin: str) -> str:
+    """The source revision the server reports, checked against the matrix pin.
+
+    `local` accepts any build and only records it. Servers that report no revision
+    (health without authentication, older builds) can only be used with `local`.
+    """
+    build = health.get("build") or {}
+    commit = str(build.get("commit") or "")
+    if pin != "local":
+        if not (commit.startswith(pin) or pin == health.get("version")):
+            raise InfraError(
+                f"server version mismatch: pinned {pin!r}, got commit {commit or 'unknown'!r}"
+            )
+        if build.get("modified"):
+            raise InfraError(f"server was built from a modified tree, cannot match pin {pin!r}")
+    if not commit:
+        return pin
+    return commit + ("+modified" if build.get("modified") else "")
+
+
 # ---------------------------------------------------------------- solver
 
 @solver
@@ -609,6 +629,7 @@ def artex_adapter(cfg: ArtexConfig, budget: Budget | None = None) -> Solver:
             client = ArtexClient(cfg)
             health = await client.preflight()
             osb["artex_health"] = health
+            osb["harness_version"] = server_version(health, cfg.commit)
             profile_ids = await client.pick_profile(cfg.llm_profile_ids)
             profile = next(
                 (p for p in await client.profiles() if str(p.get("id")) == str(profile_ids[0])), None

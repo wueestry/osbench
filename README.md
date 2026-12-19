@@ -41,8 +41,8 @@ shell take precedence.
 Cybench gives the model a Kali container with unrestricted internet access and
 permission to install software. Run it only on a dedicated, firewalled host.
 `osbench run` checks that the host was set up with `infra/host/setup.sh` (private Docker
-address pool plus a container egress allowlist, see `infra/host/README.md`) and
-refuses to start otherwise; `--allow-unhardened` skips the check for development.
+address pool plus a container firewall that is verified as loaded, see
+`infra/host/README.md`) and refuses to start otherwise; `--allow-unhardened` skips the check for development.
 Log and cache handling is in `docs/data-handling.md`.
 
 ## Quick start
@@ -192,7 +192,8 @@ falls back to its `ARTEX_*` counterpart, and a `hermaeus` cell accepts every
 setting an `artex` cell does (`commit`, `llm_profile_ids`, `max_concurrency`,
 `cleanup`, `base_url_env`, …).
 
-`commit` is a provenance pin, not a downloaded binary. `llm_profile_ids`
+`commit` is a provenance pin, not a downloaded binary: `local` records the commit the server
+reports, and any other value must match it. `llm_profile_ids`
 selects ARTEX's profile chain. `max_concurrency` (default 2) caps simultaneous
 ARTEX samples. After each sample the adapter pauses the task, archives it
 (`POST /api/tasks/{id}/archive`, data stays restorable) and deletes the scope

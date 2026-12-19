@@ -1,0 +1,13 @@
+[Unit]
+Description=OSBench container egress firewall
+# nftables.service flushes the whole ruleset, so load after it. Load before any container starts.
+After=nftables.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/osbench/firewall.sh load
+
+[Install]
+WantedBy=multi-user.target

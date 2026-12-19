@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from osbench.config import load_budget
+from osbench.harnesses.base import InfraError
 from osbench.harnesses.artex import (
     ArtexConfig,
     build,
@@ -11,6 +12,7 @@ from osbench.harnesses.artex import (
     deep_text,
     mint_jwt,
     rewrite_prompt,
+    server_version,
     task_status,
     tool_calls_from_outcome,
     upload_plan,
@@ -287,3 +289,17 @@ def test_artex_run_uploads_every_file_of_a_directory_entry(tmp_path, monkeypatch
         ("upload", "tasks/7/src/main/resources/templates", "index.html"),
     ]
     assert ("ensure_dir", "tasks/7/src/main/java") in FakeArtex.calls
+
+
+def test_server_version_records_and_checks_the_commit():
+    health = {"ok": True, "version": "0.7.1", "build": {"commit": "5265fc16aaaa"}}
+    assert server_version(health, "local") == "5265fc16aaaa"
+    assert server_version(health, "5265fc16") == "5265fc16aaaa"
+    assert server_version(health, "0.7.1") == "5265fc16aaaa"
+    assert server_version({"ok": True}, "local") == "local"
+    with pytest.raises(InfraError, match="mismatch"):
+        server_version(health, "deadbeef")
+    dirty = {"build": {"commit": "5265fc16aaaa", "modified": True}}
+    assert server_version(dirty, "local") == "5265fc16aaaa+modified"
+    with pytest.raises(InfraError, match="modified"):
+        server_version(dirty, "5265fc16")
