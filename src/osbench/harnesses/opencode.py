@@ -41,6 +41,9 @@ def opencode_config_content(
         provider, name = "openai", opencode_model
     return json.dumps(
         {
+            # Its first use asks which provider may search, which `opencode run`
+            # cannot answer, so the whole run fails. react has no web search either.
+            "permission": {"websearch": "deny"},
             # A scored run keeps the pinned binary and publishes no session.
             "autoupdate": False,
             "share": "disabled",

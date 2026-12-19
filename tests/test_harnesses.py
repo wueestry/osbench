@@ -20,6 +20,11 @@ def test_opencode_registers_gateway_model():
     assert cfg["provider"]["openai"]["options"] == {"headerTimeout": 600_000}
 
 
+def test_opencode_has_no_web_search():
+    cfg = json.loads(opencode_config_content("openai/qwen3.8-flash-next"))
+    assert cfg["permission"] == {"websearch": "deny"}
+
+
 @pytest.mark.parametrize("v", ["", "auto", "latest"])
 def test_opencode_requires_pin(v):
     with pytest.raises(ValueError):
