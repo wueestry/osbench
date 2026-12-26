@@ -8,8 +8,8 @@ import urllib.request
 from contextlib import contextmanager
 from typing import Iterator
 
-# Names the benchmark creates: Inspect sandboxes and the ARTEX/Hermaeus per-task containers.
-PREFIXES = ("inspect-", "hermaeus-task-", "hermaeus-worker-", "hermaeus-egress-")
+# Names the benchmark creates: Inspect sandboxes, `osbench play` and the ARTEX/Hermaeus per-task containers.
+PREFIXES = ("inspect-", "osbench-play-", "hermaeus-task-", "hermaeus-worker-", "hermaeus-egress-")
 
 
 def _docker(*args: str) -> set[str]:

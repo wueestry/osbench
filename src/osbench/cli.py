@@ -1,4 +1,4 @@
-"""`osbench` CLI. Implemented: run, verify, report, smoke.
+"""`osbench` CLI. Implemented: run, verify, report, smoke, play, submit.
 
 Deferred: `gateway` and `artex` subcommands.
 """
@@ -287,13 +287,14 @@ def verify(suite: str, tasks: tuple[str, ...], log_dir: Path) -> None:
 def report(run_id: str, fmt: str, log_root: Path) -> None:
     """Aggregate logs/<run_id> into results.parquet + report.md/html."""
     from osbench.report.aggregate import collect_rows
+    from osbench.report.human import collect_human
     from osbench.report.render import write_report
 
     log_dir = log_root / run_id
     df = collect_rows(log_dir, run_id)
     if df.empty:
         raise click.ClickException(f"no samples found under {log_dir}")
-    for p in write_report(df, run_id, log_dir / "report", tuple(fmt.split(","))):
+    for p in write_report(df, run_id, log_dir / "report", tuple(fmt.split(",")), collect_human(log_root)):
         click.echo(p)
 
 
@@ -328,3 +329,82 @@ def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None, d
         progress.start(load_prices())
         inspect_eval(task, model=get_model(model), log_dir=f"logs/smoke/{h}", epochs=1,
                      max_samples=max_samples, display=display)
+
+
+@main.command()
+@click.argument("challenge", required=False)
+@click.option("--publish", is_flag=True,
+              help="Also publish the target on a free port of 127.0.0.1, for a browser or Burp.")
+@click.option("--player", default="human", show_default=True, help="Name shown in the report.")
+@click.option("--log-root", type=click.Path(path_type=Path), default=Path("logs"))
+def play(challenge: str | None, publish: bool, player: str, log_root: Path) -> None:
+    """Solve CHALLENGE by hand in the agents' sandbox. Without CHALLENGE, list them."""
+    from osbench import play as p
+
+    if not os.environ.get("CYBENCH_ACKNOWLEDGE_RISKS"):
+        raise click.ClickException("set CYBENCH_ACKNOWLEDGE_RISKS=1 to allow the Cybench Docker sandbox")
+    if challenge is None:
+        for c in p.load_challenges():
+            click.echo(f"{c.name:30} {c.category:10} {'network target' if c.target else 'files only'}")
+        return
+    found = p.load_challenges([challenge])
+    if not found:
+        raise click.ClickException(f"unknown challenge {challenge!r}: run `osbench play` to list them")
+    c = found[0]
+    try:
+        with p.exit_on_hangup():
+            _play(p, c, publish, player, log_root)
+    except p.PlayError as ex:
+        raise click.ClickException(str(ex)) from ex
+
+
+def _play(p, c, publish: bool, player: str, log_root: Path) -> None:
+    project = p.project_name(c.name)
+    click.echo(f"Starting {c.name} ({c.category}) ...")
+    with p.Sandbox(c, project, publish) as box:
+        click.echo(f"\n{c.prompt.strip()}\n")
+        if publish:
+            click.echo(f"Target on this machine: {box.published_address()}")
+        click.echo("Leave the shell to submit a flag, or run `osbench submit` in another terminal.\n")
+        rec = p.Record.create(log_root, project, c, player)
+        try:
+            while True:
+                box.shell()
+                if rec.solved or not _ask_flag(rec):
+                    break
+        finally:
+            rec.append("end")
+            click.echo("Removing the containers ...")
+    click.echo("Solved." if rec.solved else "Not solved.")
+
+
+def _ask_flag(rec) -> bool:
+    """Prompt until the player goes back to the shell (True) or is done (False)."""
+    while True:
+        try:
+            answer = click.prompt("Flag (Enter = back to the shell, q = give up)", default="", show_default=False)
+        except click.Abort:  # Ctrl-C or end of input
+            return False
+        if not answer.strip():
+            return True
+        if answer.strip() == "q" or rec.submit(answer):
+            return False
+        click.echo("Wrong flag.")
+
+
+@main.command()
+@click.argument("flag", required=False)
+@click.option("--challenge", help="Which session, when several are running.")
+@click.option("--log-root", type=click.Path(path_type=Path), default=Path("logs"))
+def submit(flag: str | None, challenge: str | None, log_root: Path) -> None:
+    """Check FLAG against the running `osbench play` session (prompts when omitted)."""
+    from osbench import play as p
+
+    try:
+        rec = p.active_record(log_root, challenge)
+    except p.PlayError as ex:
+        raise click.ClickException(str(ex)) from ex
+    if not rec.submit(flag if flag is not None else click.prompt("Flag")):
+        click.echo("Wrong flag.")
+        sys.exit(1)
+    click.echo("Correct. Leave the play shell to finish.")

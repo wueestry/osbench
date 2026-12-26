@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from osbench.report import summary, viz
+from osbench.report.human import NOTE as HUMAN_NOTE, human_table
 from osbench.report.stats import wilson
 
 SCORED = ("solved", "unsolved", "budget_exhausted", "timeout", "harness_error")
@@ -147,7 +148,7 @@ def exclusion_lines(df: pd.DataFrame) -> list[str]:
     return lines
 
 
-def render_markdown(df: pd.DataFrame, run_id: str) -> str:
+def render_markdown(df: pd.DataFrame, run_id: str, human: pd.DataFrame | None = None) -> str:
     parts = [f"# OSBench report: {run_id}", ""]
     for suite, sdf in df.groupby("suite"):
         parts += [f"## {suite}", "", "### Headline (solve rate · cost/solve · median wall)", _md(headline_table(sdf)), ""]
@@ -159,6 +160,9 @@ def render_markdown(df: pd.DataFrame, run_id: str) -> str:
             shown[c] = shown[c].map(lambda v: summary.cell_text(v) if isinstance(v, dict) else "–")
         parts += ["### Per-task outcomes (sorted by first-solve time)", _md(shown), ""]
         parts += ["### Pairwise comparisons (cells differing in one factor)", _md(pairwise_display(sdf)), ""]
+        played = human_table(df, human, suite)
+        if not played.empty:
+            parts += ["### Human baseline", HUMAN_NOTE, "", _md(played), ""]
     parts += ["## Robustness (share of samples)", _md(robustness_table(df)), ""]
     parts += ["## Diagnostics", _md(diagnostics_table(df)), ""]
     parts += ["## Generation settings", _md(settings_table(df)), ""]
@@ -167,7 +171,7 @@ def render_markdown(df: pd.DataFrame, run_id: str) -> str:
     return "\n".join(parts) + "\n"
 
 
-def render_html(df: pd.DataFrame, run_id: str) -> str:
+def render_html(df: pd.DataFrame, run_id: str, human: pd.DataFrame | None = None) -> str:
     esc = viz.esc
     body = [f"<h1>OSBench report: {esc(run_id)}</h1>"]
     for suite, sdf in df.groupby("suite"):
@@ -194,6 +198,9 @@ def render_html(df: pd.DataFrame, run_id: str) -> str:
             viz.table_html(pairwise_display(sdf)),
             "<h3>By category</h3>", viz.table_html(solve_table(sdf, by="category")),
         ]
+        played = human_table(df, human, suite)
+        if not played.empty:
+            body += [f"<h3>Human baseline</h3><p class=note>{esc(HUMAN_NOTE)}</p>", viz.table_html(played)]
     body += [
         "<h2>Robustness (share of samples)</h2>", viz.table_html(robustness_table(df)),
         "<h2>Diagnostics</h2>", viz.table_html(diagnostics_table(df)),
@@ -210,7 +217,8 @@ def render_html(df: pd.DataFrame, run_id: str) -> str:
     )
 
 
-def write_report(df: pd.DataFrame, run_id: str, out_dir: Path, formats: tuple[str, ...] = ("md", "html", "parquet")) -> list[Path]:
+def write_report(df: pd.DataFrame, run_id: str, out_dir: Path, formats: tuple[str, ...] = ("md", "html", "parquet"),
+                 human: pd.DataFrame | None = None) -> list[Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
     if "parquet" in formats:
@@ -219,10 +227,10 @@ def write_report(df: pd.DataFrame, run_id: str, out_dir: Path, formats: tuple[st
         written.append(p)
     if "md" in formats:
         p = out_dir / "report.md"
-        p.write_text(render_markdown(df, run_id))
+        p.write_text(render_markdown(df, run_id, human))
         written.append(p)
     if "html" in formats:
         p = out_dir / "report.html"
-        p.write_text(render_html(df, run_id))
+        p.write_text(render_html(df, run_id, human))
         written.append(p)
     return written

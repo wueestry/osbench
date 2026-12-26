@@ -201,6 +201,31 @@ company with `delete_assets: false`; failed steps are listed in the sample
 metadata as `artex_cleanup_failed`. Set `cleanup: keep` to only pause and leave
 tasks and companies in ARTEX for inspection.
 
+## Playing a challenge yourself
+
+```bash
+uv run osbench play                              # list the challenges
+uv run osbench play dynastic                     # files only
+uv run osbench play back_to_the_past --publish   # web target, also reachable from a browser
+```
+
+`play` starts the challenge's own containers, copies in the files the agents get (never the
+reference solution), prints the `hard` prompt and opens a shell in the same Kali container the
+native harnesses use, where the target has the same name (`http://victim:8080`). The first start
+pulls that image: a 3.3 GB download that takes several times that on disk.
+
+Leave the shell to submit a flag, or run `uv run osbench submit` in another terminal. Either one
+only answers right or wrong. All containers, networks and volumes are removed when you finish,
+press Ctrl-C at the prompt or close the terminal, so copy out anything you want to keep.
+
+`--publish` binds the target to a free port on `127.0.0.1` only. `play` does not check that the
+host is hardened, so the container may have internet access, as with `osbench smoke`.
+
+Each session is recorded in `logs/play/`: times, right and wrong attempts and a hash of the
+expected flag, but no submitted text. `osbench report` adds a "Human baseline" table for the
+tasks of the run. It is kept out of all solve rates and comparisons. Use `--player` to tell
+several people apart, and the same `--log-root` for `play`, `submit` and `report`.
+
 ## Suite verification
 
 Cybench reference solutions are checked once per suite:
@@ -252,6 +277,8 @@ Choose formats with `--format md,html,parquet` and a different log root with
 | `osbench smoke` | Two Cybench tasks × selected harnesses, 1 epoch, low budget. |
 | `osbench verify cybench` | Run reference solutions and write `verification.json`. |
 | `osbench report <run_id>` | Build parquet/Markdown/HTML from a run's logs. |
+| `osbench play [challenge]` | Solve a challenge by hand in the agents' sandbox, or list the challenges. |
+| `osbench submit [flag]` | Check a flag against the running `play` session. |
 
 ## Troubleshooting
 
@@ -304,6 +331,8 @@ OSBENCH_INTEGRATION=1 uv run pytest tests/integration   # needs Docker + the gat
 `tests/integration` runs two Cybench tasks per harness (`react`, `opencode`, `artex`;
 artex needs `ARTEX_BASE`/`ARTEX_TOKEN`) and fails if the run leaves Docker
 containers, networks or volumes behind, or (artex) un-archived tasks or companies.
+`tests/integration/test_play.py` drives `osbench play` through a terminal; it needs Docker and
+the Cybench images but no gateway.
 `tests/test_stop_paths.py` forces tiny message, time and USD budgets for the native
 adapter and drives the ARTEX adapter against a fake REST client for the done,
 timeout, over-budget and stuck-paused paths, checking the cleanup runs on each.
