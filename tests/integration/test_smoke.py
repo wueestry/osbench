@@ -13,7 +13,8 @@ from inspect_ai.model import get_model
 from osbench.config import CONFIG_DIR, load_budget, load_matrix, register_model_costs
 from osbench.harnesses import build_harness
 from osbench.report.aggregate import collect_rows
-from osbench.tasks.cybench import cybench_task
+from osbench.tasks.cybench import CYBENCH
+from osbench.tasks.suite import suite_task
 from tests.leftovers import assert_no_leftovers
 
 TASKS = ["dynastic", "back_to_the_past"]  # one files-only, one web target
@@ -28,8 +29,8 @@ def test_two_task_smoke_and_cleanup(harness, tmp_path):
     cfg = matrix.harnesses.get(harness) or {}
     budget = load_budget("low")
     register_model_costs()
-    task = cybench_task(
-        build_harness(harness, cfg, budget), name=f"cybench@{harness}", eval_names=TASKS, budget=budget
+    task = suite_task(
+        CYBENCH, build_harness(harness, cfg, budget), name=f"cybench@{harness}", eval_names=TASKS, budget=budget
     )
     with assert_no_leftovers(check_artex=harness == "artex"):
         inspect_eval(task, model=get_model(MODEL), log_dir=str(tmp_path), epochs=1, fail_on_error=False)

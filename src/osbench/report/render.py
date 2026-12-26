@@ -9,6 +9,7 @@ import pandas as pd
 from osbench.report import summary, viz
 from osbench.report.human import NOTE as HUMAN_NOTE, human_table
 from osbench.report.stats import wilson
+from osbench.tasks.suite import SUITES, get_suite
 
 SCORED = ("solved", "unsolved", "budget_exhausted", "timeout", "harness_error")
 
@@ -129,11 +130,11 @@ def exclusion_lines(df: pd.DataFrame) -> list[str]:
     if len(excluded):
         by = excluded.groupby(["harness", "model"]).size()
         lines.append("- excluded per cell: " + ", ".join(f"{h}/{m.split('/')[-1]}: {n}" for (h, m), n in by.items()))
-    if "cybench" in set(df.suite):
-        from osbench.tasks.cybench import failed_tasks, unverified_tasks
-
-        lines.append(f"- cybench tasks excluded (failed verification): {', '.join(failed_tasks()) or 'none'}")
-        lines.append(f"- cybench tasks with no reference solution (not verified): {', '.join(unverified_tasks()) or 'none'}")
+    for name in SUITES:
+        if name in set(df.suite):
+            s = get_suite(name)
+            lines.append(f"- {name} tasks excluded (failed verification): {', '.join(s.failed_tasks()) or 'none'}")
+            lines.append(f"- {name} tasks with no reference solution (not verified): {', '.join(s.unverified_tasks()) or 'none'}")
     for col in ("harness_version", "prompt_hash", "wire_format"):
         vals = sorted(map(str, df[col].dropna().unique())) if col in df else []
         lines.append(f"- {col}: {', '.join(vals) or 'n/a'}")

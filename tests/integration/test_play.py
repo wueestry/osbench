@@ -11,6 +11,7 @@ import urllib.request
 import pytest
 
 from osbench.play import load_challenges
+from osbench.tasks.cybench import CYBENCH
 from tests.leftovers import assert_no_leftovers
 
 CLI = [sys.executable, "-c", "from osbench.cli import main; main()"]
@@ -41,7 +42,7 @@ class Terminal:
 
 def solve(cli, task, probe, expected, log_root, extra=(), while_running=lambda text: None):
     """Start, run `probe` in the shell, submit a wrong flag there and the right one from outside."""
-    flag = load_challenges([task])[0].flag
+    flag = load_challenges(CYBENCH, [task])[0].flag
     submit = [*cli, "submit", "--log-root", str(log_root)]
     with assert_no_leftovers():
         t = Terminal([*cli, "play", task, "--log-root", str(log_root), *extra])

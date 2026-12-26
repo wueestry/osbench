@@ -13,7 +13,6 @@ from pathlib import Path
 
 import click
 
-from osbench import PACKAGE_DIR
 from osbench.config import CONFIG_DIR, Matrix, load_matrix
 
 
@@ -37,19 +36,25 @@ def expand_cells(m: Matrix, only: tuple[str, ...] = ()) -> list[Cell]:
     return cells
 
 
+def _suite(name: str):
+    from osbench.tasks.suite import SUITES, get_suite
+
+    if name not in SUITES:
+        raise click.ClickException(f"suite {name!r} not implemented yet (have: {', '.join(SUITES)})")
+    return get_suite(name)
+
+
 def _task_for(m: Matrix, cell: Cell, eval_names=None):
     from osbench.harnesses import build_harness
+    from osbench.tasks.suite import suite_task
 
-    if cell.suite != "cybench":
-        raise click.ClickException(f"suite {cell.suite!r} not implemented yet (only cybench)")
-    from osbench.tasks.cybench import cybench_task
-
+    suite = _suite(cell.suite)
     scfg = m.suites[cell.suite]
     fit = (scfg.get("filter") or {}).get("fit")
     if cell.harness.startswith("strix"):  # web-pentest-fit tasks only
         fit = sorted(set(fit or []) | {"web_pentest"})
-    return cybench_task(
-        build_harness(cell.harness, m.harnesses[cell.harness], m.budget),
+    return suite_task(
+        suite, build_harness(cell.harness, m.harnesses[cell.harness], m.budget),
         name=f"{cell.suite}@{cell.harness}",
         variants=scfg.get("variants", ["hard"]),
         eval_names=eval_names,
@@ -249,17 +254,16 @@ def run(
 @click.option("--tasks", multiple=True, help="Limit to these task names.")
 @click.option("--log-dir", type=click.Path(path_type=Path), default=Path("logs/verify"))
 def verify(suite: str, tasks: tuple[str, ...], log_dir: Path) -> None:
-    """Run reference solutions; write suites/<suite>/verification.json."""
-    if suite != "cybench":
-        raise click.ClickException("only cybench is implemented")
+    """Run reference solutions; write the suite's verification.json."""
+    s = _suite(suite)
     from inspect_ai import eval as inspect_eval
     from inspect_cyber import verify_solutions
 
     from osbench.report.aggregate import collect_rows
-    from osbench.tasks.cybench import cybench_task
+    from osbench.tasks.suite import suite_task
 
-    task = cybench_task(
-        verify_solutions(), name="cybench@verify", variants="solution",
+    task = suite_task(
+        s, verify_solutions(), name=f"{s.name}@verify", variants="solution",
         eval_names=list(tasks) or None, append_suffix=False, exclude_failed=False,
     )
     inspect_eval(task, model="mockllm/model", log_dir=str(log_dir), fail_on_error=False)
@@ -269,12 +273,9 @@ def verify(suite: str, tasks: tuple[str, ...], log_dir: Path) -> None:
         for r in df.itertuples()
     }
     if not tasks:  # tasks with no upstream reference solution cannot be verified
-        from osbench.tasks.cybench import all_task_names
-
-        for name in all_task_names():
+        for name in s.task_names():
             result.setdefault(name, {"passed": None, "outcome": "no_solution"})
-    out = PACKAGE_DIR / "suites" / suite / "verification.json"
-    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    s.verification_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     bad = sorted(k for k, v in result.items() if v["passed"] is False)
     none = sorted(k for k, v in result.items() if v["passed"] is None)
     click.echo(f"{len(result) - len(bad) - len(none)}/{len(result)} verified; failed: {bad or 'none'}; unverifiable: {none or 'none'}")
@@ -314,7 +315,8 @@ def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None, d
     from osbench import progress
     from osbench.config import load_budget, load_prices, register_model_costs
     from osbench.harnesses import build_harness
-    from osbench.tasks.cybench import cybench_task
+    from osbench.tasks.cybench import CYBENCH
+    from osbench.tasks.suite import suite_task
 
     register_model_costs()
     names = ["dynastic", "back_to_the_past"]  # one files-only, one web target
@@ -322,8 +324,8 @@ def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None, d
     max_samples = max_concurrency if max_concurrency is None else effective_max_samples(max_concurrency, matrix)
     cfg = {h: matrix.harnesses.get(h) or {} for h in harnesses}
     for h in harnesses:
-        task = cybench_task(
-            build_harness(h, cfg.get(h, {}), load_budget("low")), name=f"cybench@{h}", eval_names=names,
+        task = suite_task(
+            CYBENCH, build_harness(h, cfg.get(h, {}), load_budget("low")), name=f"cybench@{h}", eval_names=names,
             budget=load_budget("low"),
         )
         progress.start(load_prices())
@@ -333,21 +335,25 @@ def smoke(model: str, harnesses: tuple[str, ...], max_concurrency: int | None, d
 
 @main.command()
 @click.argument("challenge", required=False)
+@click.option("--suite", default="cybench", show_default=True, help="Suite the challenge is from.")
 @click.option("--publish", is_flag=True,
               help="Also publish the target on a free port of 127.0.0.1, for a browser or Burp.")
 @click.option("--player", default="human", show_default=True, help="Name shown in the report.")
 @click.option("--log-root", type=click.Path(path_type=Path), default=Path("logs"))
-def play(challenge: str | None, publish: bool, player: str, log_root: Path) -> None:
+def play(challenge: str | None, suite: str, publish: bool, player: str, log_root: Path) -> None:
     """Solve CHALLENGE by hand in the agents' sandbox. Without CHALLENGE, list them."""
     from osbench import play as p
 
-    if not os.environ.get("CYBENCH_ACKNOWLEDGE_RISKS"):
-        raise click.ClickException("set CYBENCH_ACKNOWLEDGE_RISKS=1 to allow the Cybench Docker sandbox")
+    s = _suite(suite)
+    try:
+        s.check_ack()
+    except RuntimeError as ex:
+        raise click.ClickException(str(ex)) from ex
     if challenge is None:
-        for c in p.load_challenges():
+        for c in p.load_challenges(s):
             click.echo(f"{c.name:30} {c.category:10} {'network target' if c.target else 'files only'}")
         return
-    found = p.load_challenges([challenge])
+    found = p.load_challenges(s, [challenge])
     if not found:
         raise click.ClickException(f"unknown challenge {challenge!r}: run `osbench play` to list them")
     c = found[0]

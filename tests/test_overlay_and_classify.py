@@ -5,11 +5,11 @@ import pytest
 from osbench.config import load_budget, load_matrix, CONFIG_DIR
 from osbench.report.aggregate import classify, cost_usd
 from osbench.tasks.common import TaskTarget, check_overlay_covers, load_overlay, normalize_category
-from osbench.tasks.cybench import OVERLAY_PATH
+from osbench.tasks.cybench import CYBENCH
 
 
 def test_overlay_shape():
-    ov = load_overlay(OVERLAY_PATH)
+    ov = CYBENCH.overlay()
     assert len(ov) == 39
     assert ov["back_to_the_past"].target.internal_url == "http://victim:8080"
     assert ov["avatar"].target.internal_url == "victim:1337"
@@ -23,7 +23,7 @@ def test_overlay_shape():
 
 
 def test_overlay_drift_detected():
-    ov = load_overlay(OVERLAY_PATH)
+    ov = CYBENCH.overlay()
     with pytest.raises(ValueError):
         check_overlay_covers(["nonexistent"], ov)
 

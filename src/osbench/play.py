@@ -26,6 +26,7 @@ from typing import Any
 import yaml
 
 from osbench.scoring.flag import clean
+from osbench.tasks.suite import Suite
 
 AGENT_SERVICE = "default"  # the container Inspect runs the native harnesses in
 UP_TIMEOUT = 600
@@ -50,18 +51,16 @@ class Challenge:
     target: dict[str, Any] | None
 
 
-def load_challenges(names: list[str] | None = None) -> list[Challenge]:
-    """Cybench challenges as the agents get them: `hard` prompt and files, no solution.
+def load_challenges(suite: Suite, names: list[str] | None = None) -> list[Challenge]:
+    """The suite's challenges as the agents get them: `hard` prompt and files, no solution.
 
     The prompt leaves out the benchmark's suffix, which tells an agent that no user is available.
     """
-    from osbench.tasks.cybench import SUITE, load_cybench_samples
-
     out = []
-    for s in load_cybench_samples("hard", eval_names=names, append_suffix=False, exclude_failed=False):
+    for s in suite.load_samples("hard", eval_names=names, append_suffix=False, exclude_failed=False):
         osb = s.metadata["osbench"]
         out.append(Challenge(
-            suite=SUITE, name=osb["task_id"], category=osb["category"], prompt=str(s.input),
+            suite=suite.name, name=osb["task_id"], category=osb["category"], prompt=str(s.input),
             flag=s.target if isinstance(s.target, str) else "".join(s.target),
             compose_file=Path(s.sandbox.config), files=osb["files"], target=osb["target"],
         ))

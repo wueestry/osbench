@@ -53,7 +53,7 @@ class FakeDocker:
 def docker(monkeypatch, challenge):
     fake = FakeDocker()
     monkeypatch.setattr(play.subprocess, "run", fake)
-    monkeypatch.setattr(play, "load_challenges", lambda names=None: [
+    monkeypatch.setattr(play, "load_challenges", lambda suite, names=None: [
         c for c in [challenge] if names is None or c.name in names])
     monkeypatch.setenv("CYBENCH_ACKNOWLEDGE_RISKS", "1")
     return fake
@@ -81,7 +81,7 @@ def test_wrong_then_right_flag(docker, tmp_path):
     assert [e["event"] for e in rec.events()] == ["start", "attempt", "attempt", "end"]
     # Neither the output nor the record gives the flag away.
     assert FLAG not in rec.path.read_text() and "nope" not in rec.path.read_text()
-    assert FLAG not in r.output.replace(f"`{FLAG}`", "") and FLAG not in repr(play.load_challenges())
+    assert FLAG not in r.output.replace(f"`{FLAG}`", "") and FLAG not in repr(play.load_challenges(None))
 
 
 def test_submit_from_another_terminal_ends_the_session(docker, tmp_path):
