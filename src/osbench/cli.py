@@ -14,6 +14,7 @@ from pathlib import Path
 import click
 
 from osbench.config import CONFIG_DIR, Matrix, load_matrix
+from osbench.tasks.common import SuiteError
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,15 @@ def _load_dotenv() -> None:
         return
 
 
-@click.group()
+class _Group(click.Group):
+    def invoke(self, ctx: click.Context):
+        try:
+            return super().invoke(ctx)
+        except SuiteError as ex:
+            raise click.ClickException(str(ex)) from ex
+
+
+@click.group(cls=_Group)
 def main() -> None:
     """OSBench: models x harnesses on offensive-security tasks."""
     _load_dotenv()
@@ -207,6 +216,7 @@ def run(
 
     from osbench import progress
     from osbench.config import load_prices, register_model_costs, unpriced_models
+    from osbench.tasks.suite import compose_images
 
     unpriced = unpriced_models([x["id"] for x in m.models])
     if unpriced and not allow_unpriced:
@@ -217,8 +227,13 @@ def run(
     register_model_costs()
     models = _models(m)
     failed = False
+    images: set[str] = set()
+    for name in dict.fromkeys(c.suite for c in todo):
+        if new := _suite(name).never_verified():
+            click.echo(f"WARNING: never verified: {', '.join(new)} (run `osbench verify {name}`)", err=True)
     for c in todo:
         task = _task_for(m, c)
+        images |= compose_images(task.dataset)
         cell_dir = log_root / m.run_id / c.suite / c.harness
         ranges = batch_ranges(len(task.dataset), batch, limit) if batch else [None]
         durations: list[float] = []
@@ -246,6 +261,8 @@ def run(
                     f"[osbench] {c.suite}/{c.harness} batch {i}/{len(ranges)} "
                     f"{'finished' if ok else 'FAILED'} in {_hms(durations[-1])}; average per batch "
                     f"{_hms(avg)}, about {_hms(avg * (len(ranges) - i))} left", err=True)
+    # Again, now that images missing at the start have been pulled or built.
+    record_image_digests(log_root / m.run_id, names=images)
     sys.exit(1 if failed else 0)
 
 
@@ -254,28 +271,32 @@ def run(
 @click.option("--tasks", multiple=True, help="Limit to these task names.")
 @click.option("--log-dir", type=click.Path(path_type=Path), default=Path("logs/verify"))
 def verify(suite: str, tasks: tuple[str, ...], log_dir: Path) -> None:
-    """Run reference solutions; write the suite's verification.json."""
+    """Run reference solutions; write the suite's verification.json.
+
+    With --tasks, the results of other tasks are kept.
+    """
     s = _suite(suite)
     from inspect_ai import eval as inspect_eval
     from inspect_cyber import verify_solutions
 
-    from osbench.report.aggregate import collect_rows
+    from osbench.report.aggregate import log_rows
     from osbench.tasks.suite import suite_task
 
     task = suite_task(
         s, verify_solutions(), name=f"{s.name}@verify", variants="solution",
         eval_names=list(tasks) or None, append_suffix=False, exclude_failed=False,
     )
-    inspect_eval(task, model="mockllm/model", log_dir=str(log_dir), fail_on_error=False)
-    df = collect_rows(log_dir, "verify")
+    # Only this run's logs: log_dir also holds those of earlier runs and other suites.
+    df = log_rows(inspect_eval(task, model="mockllm/model", log_dir=str(log_dir), fail_on_error=False), "verify")
     result = {
         r.task_id: {"passed": bool(r.flag_reported), "outcome": r.outcome}
         for r in df.itertuples()
     }
-    if not tasks:  # tasks with no upstream reference solution cannot be verified
-        for name in s.task_names():
-            result.setdefault(name, {"passed": None, "outcome": "no_solution"})
-    s.verification_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    # Tasks with no reference solution cannot be verified.
+    for name in set(s.task_names()) & set(tasks or s.task_names()):
+        result.setdefault(name, {"passed": None, "outcome": "no_solution"})
+    stored = {**s.verification(), **result} if tasks else result
+    s.verification_path.write_text(json.dumps(stored, indent=2, sort_keys=True) + "\n")
     bad = sorted(k for k, v in result.items() if v["passed"] is False)
     none = sorted(k for k, v in result.items() if v["passed"] is None)
     click.echo(f"{len(result) - len(bad) - len(none)}/{len(result)} verified; failed: {bad or 'none'}; unverifiable: {none or 'none'}")

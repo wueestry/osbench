@@ -99,6 +99,15 @@ def test_image_digests_filters_by_prefix():
     assert got[0]["digest"] == "sha256:ddd" and got[1]["digest"] == ""
 
 
+def test_image_digests_include_images_named_in_compose_files():
+    fake = "\n".join([
+        "mine/victim\tlatest\tsha256:a\t<none>", "mine/victim\told\tsha256:b\t<none>",
+        "reg:5000/db\t2\tsha256:c\t<none>", "pinned\t<none>\tsha256:d\tsha256:ddd", "other\tlatest\tsha256:e\t<none>",
+    ])
+    names = ["mine/victim", "reg:5000/db:2", "pinned:1.0@sha256:ddd"]
+    assert [g["id"] for g in image_digests(run=lambda _a: fake, names=names)] == ["sha256:a", "sha256:d", "sha256:c"]
+
+
 def test_record_image_digests_survives_missing_docker(tmp_path, monkeypatch):
     def boom(*_a, **_k):
         raise FileNotFoundError("docker")

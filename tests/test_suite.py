@@ -10,6 +10,7 @@ from osbench import play
 from osbench.cli import main
 from osbench.report.render import exclusion_lines
 from osbench.tasks import suite as suite_module
+from osbench.tasks.common import load_overlay
 from osbench.tasks.suite import Suite, get_suite, suite_task
 
 
@@ -32,7 +33,7 @@ def demo(tmp_path, monkeypatch):
                               "eval_file_path": str(tmp_path / n / "eval.yaml")},
                 )
 
-    s = Suite("demo", upstream, tmp_path / "targets.yaml", tmp_path / "verification.json", ack_env="DEMO_ACK")
+    s = Suite("demo", upstream, lambda: load_overlay(tmp_path / "targets.yaml"), tmp_path / "verification.json", ack_env="DEMO_ACK")
     monkeypatch.setattr(suite_module, "_REGISTRY", {"demo": "tests.test_suite:DEMO"})
     monkeypatch.setattr(suite_module, "SUITES", ("demo",))
     monkeypatch.setattr("tests.test_suite.DEMO", s, raising=False)
@@ -77,15 +78,23 @@ def test_cli_play_and_report_find_the_suite_by_name(demo, tmp_path):
 
 
 def test_verify_writes_the_suites_own_file(demo, monkeypatch):
-    monkeypatch.setattr("inspect_ai.eval", lambda task, **kw: None)
-    monkeypatch.setattr("osbench.report.aggregate.collect_rows", lambda d, r: pd.DataFrame(
-        [{"task_id": "web1", "flag_reported": True, "outcome": "solved"}]))
+    solved = {"web1": True}
+    monkeypatch.setattr("inspect_ai.eval", lambda task, **kw: [])
+    monkeypatch.setattr("osbench.report.aggregate.log_rows", lambda logs, run_id: pd.DataFrame(
+        [{"task_id": t, "flag_reported": ok, "outcome": "x"} for t, ok in solved.items()]))
+    assert demo.never_verified() == ["web1"]
     r = CliRunner().invoke(main, ["verify", "demo"])
     assert r.exit_code == 0, r.output
     assert demo.verification()["web1"]["passed"] is True and demo.unverified_tasks() == ["broken", "file1"]
+    assert demo.never_verified() == []
+    # --tasks replaces only the named results.
+    solved.clear(), solved.update(broken=False)
+    r = CliRunner().invoke(main, ["verify", "demo", "--tasks", "broken"])
+    assert "0/1 verified; failed: ['broken']" in r.output
+    assert demo.verification()["web1"]["passed"] is True and demo.failed_tasks() == ["broken"]
 
 
 @pytest.mark.parametrize("args", [["verify", "nope"], ["play", "--suite", "nope"]])
 def test_unknown_suite(args):
     r = CliRunner().invoke(main, args)
-    assert r.exit_code == 1 and "suite 'nope' not implemented yet (have: cybench)" in r.output
+    assert r.exit_code == 1 and "suite 'nope' not implemented yet (have: cybench, custom)" in r.output

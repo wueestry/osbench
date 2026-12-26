@@ -50,7 +50,7 @@ def test_batch_ranges_and_run_passes_slices(tmp_path, monkeypatch):
     monkeypatch.setattr("inspect_ai.eval_set", lambda *a, **k: (calls.append(k) or (True, [])))
     monkeypatch.setattr(h, "check_host", lambda *a, **k: [])
     monkeypatch.setattr(h, "record_image_digests", lambda *a, **k: None)
-    monkeypatch.setattr("osbench.cli._task_for", lambda m, c: NS(dataset=list(range(5))))
+    monkeypatch.setattr("osbench.cli._task_for", lambda m, c: NS(dataset=[NS(sandbox=None)] * 5))
     monkeypatch.setattr("osbench.cli._models", lambda m: ["mockllm/model"])
     m = tmp_path / "m.yaml"
     m.write_text("run_id: r\nsuites: {cybench: {}}\nmodels: [{id: mockllm/model}]\n"

@@ -9,6 +9,7 @@ import pandas as pd
 from osbench.report import summary, viz
 from osbench.report.human import NOTE as HUMAN_NOTE, human_table
 from osbench.report.stats import wilson
+from osbench.tasks.common import SuiteError
 from osbench.tasks.suite import SUITES, get_suite
 
 SCORED = ("solved", "unsolved", "budget_exhausted", "timeout", "harness_error")
@@ -132,7 +133,14 @@ def exclusion_lines(df: pd.DataFrame) -> list[str]:
         lines.append("- excluded per cell: " + ", ".join(f"{h}/{m.split('/')[-1]}: {n}" for (h, m), n in by.items()))
     for name in SUITES:
         if name in set(df.suite):
-            s = get_suite(name)
+            try:
+                s = get_suite(name)
+                new = s.never_verified()
+            except SuiteError as ex:  # e.g. the report is built where the challenges are not
+                lines.append(f"- {name} verification status not available: {str(ex).splitlines()[0]}")
+                continue
+            if new:
+                lines.append(f"- {name} tasks never verified: {', '.join(new)}")
             lines.append(f"- {name} tasks excluded (failed verification): {', '.join(s.failed_tasks()) or 'none'}")
             lines.append(f"- {name} tasks with no reference solution (not verified): {', '.join(s.unverified_tasks()) or 'none'}")
     for col in ("harness_version", "prompt_hash", "wire_format"):

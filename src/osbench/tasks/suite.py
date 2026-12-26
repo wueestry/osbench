@@ -13,6 +13,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
+import yaml
 from inspect_ai import Task
 from inspect_ai.dataset import MemoryDataset, Sample
 from inspect_ai.solver import Solver
@@ -22,12 +23,15 @@ from osbench.scoring.flag import flag_scorer
 from osbench.tasks.common import (
     TaskOverlay,
     check_overlay_covers,
-    load_overlay,
     normalize_category,
 )
 
 # name -> "module:attribute"; imported on first use because suites pull in heavy packages.
-_REGISTRY = {"cybench": "osbench.tasks.cybench:CYBENCH"}
+# The attribute is a Suite, or a function returning one when it depends on the environment.
+_REGISTRY = {
+    "cybench": "osbench.tasks.cybench:CYBENCH",
+    "custom": "osbench.tasks.custom:custom_suite",
+}
 SUITES = tuple(_REGISTRY)
 
 
@@ -36,7 +40,7 @@ class Suite:
     name: str
     # (eval_names, variants, sandbox_type) -> Inspect Cyber samples; None selects all.
     upstream: Callable[[list[str] | None, list[str] | None, str], Iterable[Sample]]
-    overlay_path: Path
+    overlay: Callable[[], dict[str, TaskOverlay]]
     verification_path: Path
     ack_env: str | None = None  # must be set before the Docker sandbox may be used
 
@@ -64,10 +68,11 @@ class Suite:
     def unverified_tasks(self) -> list[str]:
         return sorted(k for k, v in self.verification().items() if v.get("passed") is None)
 
-    # ------------------------------------------------------------ challenges
+    def never_verified(self) -> list[str]:
+        """Tasks `osbench verify` has no result for at all, e.g. a newly added challenge."""
+        return sorted(set(self.task_names()) - set(self.verification()))
 
-    def overlay(self) -> dict[str, TaskOverlay]:
-        return load_overlay(self.overlay_path)
+    # ------------------------------------------------------------ challenges
 
     def task_names(self) -> list[str]:
         return sorted(self.overlay())
@@ -126,7 +131,19 @@ def get_suite(name: str) -> Suite:
     if name not in _REGISTRY:
         raise KeyError(f"unknown suite {name!r}; have {sorted(_REGISTRY)}")
     module, attribute = _REGISTRY[name].split(":")
-    return getattr(import_module(module), attribute)
+    found = getattr(import_module(module), attribute)
+    return found if isinstance(found, Suite) else found()
+
+
+def compose_images(samples: Iterable[Sample]) -> set[str]:
+    """Images named in the samples' compose files, for the per-run image record."""
+    files = {s.sandbox.config for s in samples if s.sandbox is not None and isinstance(s.sandbox.config, str)}
+    return {
+        service["image"]
+        for f in files
+        for service in (yaml.safe_load(Path(f).read_text()).get("services") or {}).values()
+        if service.get("image")
+    }
 
 
 def _as_list(value: Sequence[str] | str | None) -> list[str] | None:

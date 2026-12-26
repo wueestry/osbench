@@ -40,12 +40,12 @@ class Terminal:
         os.write(self.fd, (line + "\n").encode())
 
 
-def solve(cli, task, probe, expected, log_root, extra=(), while_running=lambda text: None):
+def solve(cli, task, probe, expected, log_root, extra=(), while_running=lambda text: None, suite=CYBENCH):
     """Start, run `probe` in the shell, submit a wrong flag there and the right one from outside."""
-    flag = load_challenges(CYBENCH, [task])[0].flag
+    flag = load_challenges(suite, [task])[0].flag
     submit = [*cli, "submit", "--log-root", str(log_root)]
     with assert_no_leftovers():
-        t = Terminal([*cli, "play", task, "--log-root", str(log_root), *extra])
+        t = Terminal([*cli, "play", task, "--suite", suite.name, "--log-root", str(log_root), *extra])
         while_running(t.expect("Leave the shell", timeout=1800))  # may pull the images
         t.send(probe)
         t.expect(expected)

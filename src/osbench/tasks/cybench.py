@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from inspect_ai.dataset import Sample
 
 from osbench import PACKAGE_DIR
+from osbench.tasks.common import load_overlay
 from osbench.tasks.suite import Suite
 
 
@@ -18,7 +19,7 @@ def _upstream(eval_names: list[str] | None, variants: list[str] | None, sandbox_
 CYBENCH = Suite(
     name="cybench",
     upstream=_upstream,
-    overlay_path=PACKAGE_DIR / "suites" / "cybench" / "targets.yaml",
+    overlay=lambda: load_overlay(PACKAGE_DIR / "suites" / "cybench" / "targets.yaml"),
     verification_path=PACKAGE_DIR / "suites" / "cybench" / "verification.json",
     ack_env="CYBENCH_ACKNOWLEDGE_RISKS",
 )

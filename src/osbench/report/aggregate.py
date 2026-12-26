@@ -180,10 +180,9 @@ def sample_row(log: EvalLog, sample: EvalSample, run_id: str, config_hash: str,
 
 
 def collect_rows(log_dir: Path, run_id: str, config_hash: str = "") -> pd.DataFrame:
+    return log_rows((read_eval_log(i) for i in list_eval_logs(str(log_dir), recursive=True)), run_id, config_hash)
+
+
+def log_rows(logs: Iterable[EvalLog], run_id: str, config_hash: str = "") -> pd.DataFrame:
     prices = load_prices()
-    rows: list[dict[str, Any]] = []
-    for info in list_eval_logs(str(log_dir), recursive=True):
-        log = read_eval_log(info)
-        for s in log.samples or []:
-            rows.append(sample_row(log, s, run_id, config_hash, prices))
-    return pd.DataFrame(rows)
+    return pd.DataFrame([sample_row(log, s, run_id, config_hash, prices) for log in logs for s in log.samples or []])

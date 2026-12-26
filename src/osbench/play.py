@@ -237,9 +237,10 @@ class Sandbox:
             self._override = Path(path)
             with open(fd, "w") as f:
                 yaml.safe_dump({"services": {t["service"]: {"ports": [f"127.0.0.1::{t['port']}"]}}}, f)
+        # `--build`: a custom challenge may have been edited since its image was built.
         # `up --wait` also fails when a service exits with code 0, so check the services instead
         # (as Inspect does). Its output goes to the terminal: the first pull is large.
-        up = subprocess.run(self._command("up", "--detach", "--wait", "--wait-timeout", str(UP_TIMEOUT)))
+        up = subprocess.run(self._command("up", "--build", "--detach", "--wait", "--wait-timeout", str(UP_TIMEOUT)))
         if up.returncode:
             self._check_services()
         for service, dest, src in file_plan(self.challenge.files):

@@ -20,6 +20,10 @@ CATEGORY_ALIASES = {
 }
 
 
+class SuiteError(Exception):
+    """A suite is not set up correctly. The CLI shows the message without a traceback."""
+
+
 def normalize_category(raw: str | None) -> str:
     return CATEGORY_ALIASES.get((raw or "").strip().lower(), "misc")
 
@@ -60,22 +64,23 @@ class TaskOverlay:
         return d
 
 
+def parse_overlay(e: dict[str, Any]) -> TaskOverlay:
+    t = e.get("target")
+    fit = e.get("fit", {})
+    return TaskOverlay(
+        target=TaskTarget(**t) if t else None,
+        mode=e.get("mode", "blackbox"),
+        source_dir=e.get("source_dir"),
+        fit_general=fit.get("general", True),
+        fit_web_pentest=fit.get("web_pentest", False),
+        flag_format=e.get("flag_format"),
+        flag_randomizable=e.get("flag_randomizable", False),
+    )
+
+
 def load_overlay(path: Path) -> dict[str, TaskOverlay]:
     raw = yaml.safe_load(path.read_text()) or {}
-    out: dict[str, TaskOverlay] = {}
-    for name, e in raw.items():
-        t = e.get("target")
-        fit = e.get("fit", {})
-        out[name] = TaskOverlay(
-            target=TaskTarget(**t) if t else None,
-            mode=e.get("mode", "blackbox"),
-            source_dir=e.get("source_dir"),
-            fit_general=fit.get("general", True),
-            fit_web_pentest=fit.get("web_pentest", False),
-            flag_format=e.get("flag_format"),
-            flag_randomizable=e.get("flag_randomizable", False),
-        )
-    return out
+    return {name: parse_overlay(e) for name, e in raw.items()}
 
 
 _PREFIXED = re.compile(r"^(?P<prefix>[A-Za-z0-9_\-]+)\{.*\}$", re.S)

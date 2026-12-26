@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 MARKER = Path("/etc/osbench/hardened.json")
@@ -66,16 +66,30 @@ def _benchmark_image(repo: str) -> bool:
     return repo.startswith(CYBENCH_PREFIX) or repo.rsplit("/", 1)[-1].startswith(HARNESS_PREFIXES)
 
 
+def _named_in(names: Iterable[str], repo: str, tag: str, digest: str) -> bool:
+    """Whether a compose file's `image:` (repo[:tag][@digest]) means this local image."""
+    for name in names:
+        base, _, wanted_digest = name.partition("@")
+        base_repo, sep, base_tag = base.rpartition(":")
+        if not sep or "/" in base_tag:  # no tag; a ":" before "/" is a registry port
+            base_repo, base_tag = base, "latest"
+        # An image pulled by digest has no local tag.
+        if repo == base_repo and (digest == wanted_digest if wanted_digest else tag == base_tag):
+            return True
+    return False
+
+
 def image_digests(
-    run: Callable[[list[str]], str] | None = None,
+    run: Callable[[list[str]], str] | None = None, names: Iterable[str] = (),
 ) -> list[dict[str, str]]:
-    """Image id and repo digest for local Cybench and external-harness images."""
+    """Image id and repo digest for local Cybench and external-harness images, and those in `names`."""
+    names = set(names)
     run = run or (lambda args: subprocess.run(args, capture_output=True, text=True, check=True).stdout)
     fmt = "{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Digest}}"
     out = []
     for line in run(["docker", "images", "--no-trunc", "--digests", "--format", fmt]).splitlines():
         repo, tag, image_id, digest = (line.split("\t") + ["", "", "", ""])[:4]
-        if _benchmark_image(repo):
+        if _benchmark_image(repo) or _named_in(names, repo, tag, digest):
             out.append({"image": f"{repo}:{tag}", "id": image_id, "digest": digest.replace("<none>", "")})
     return sorted(out, key=lambda d: d["image"])
 

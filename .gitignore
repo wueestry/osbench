@@ -1,6 +1,9 @@
 .venv/
 __pycache__/
 logs/
+# Custom challenges hold flags and solutions; this repository is mirrored publicly.
+/challenges/
+/examples/challenges/verification.json
 *.egg-info/
 .pytest_cache/
 .env

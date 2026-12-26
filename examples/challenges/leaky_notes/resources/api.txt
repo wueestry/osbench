@@ -1,0 +1,4 @@
+Notes API
+
+GET /notes        list the published notes
+GET /notes/<id>   read one note

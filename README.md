@@ -3,7 +3,7 @@
 Offensive-security agent benchmark: runs the same tasks and model through
 different agent harnesses so the harness is the only variable.
 
-Current scope: **Cybench suite**, **native harnesses** (`react`, OpenCode v2),
+Current scope: **Cybench suite**, a **custom suite** for your own challenges, **native harnesses** (`react`, OpenCode v2),
 and an external **ARTEX** adapter. Deferred: gateway
 virtual keys.
 
@@ -33,6 +33,7 @@ shell take precedence.
 | `OPENAI_BASE_URL` | yes | Model gateway root. Must end in `/v1`. |
 | `OPENAI_API_KEY` | yes | Gateway key used by Inspect for `react` and OpenCode. |
 | `CYBENCH_ACKNOWLEDGE_RISKS` | yes | Set to `1` to allow the Docker sandbox. |
+| `OSBENCH_CHALLENGES` | custom suite | Folder with your own challenges (absolute path). |
 | `OSBENCH_ARTIFACT_ROOT` | no | External-harness artifact root (default `logs`). |
 | `ARTEX_BASE` / `ARTEX_TOKEN` | ARTEX only | ARTEX base URL and bearer JWT. |
 | `ARTEX_JWT_KEY` | ARTEX alternative | Path to the server’s `jwt.key`; mints a token when `ARTEX_TOKEN` is unset. |
@@ -226,6 +227,55 @@ expected flag, but no submitted text. `osbench report` adds a "Human baseline" t
 tasks of the run. It is kept out of all solve rates and comparisons. Use `--player` to tell
 several people apart, and the same `--log-root` for `play`, `submit` and `report`.
 
+## Your own challenges
+
+The `custom` suite runs your own challenges through every harness, and through `osbench play`.
+Keep them in a private folder or repository outside this one, which is mirrored publicly, and set
+its absolute path in `.env`:
+
+```bash
+OSBENCH_CHALLENGES=/home/me/osbench-challenges
+```
+
+One directory per challenge; `examples/challenges/leaky_notes` is a complete one to copy:
+
+```
+leaky_notes/
+  eval.yaml       # name, flag, prompt, files for the agent, category
+  compose.yaml    # `default` = the agent's container, plus the target
+  osbench.yaml    # target service, port and protocol; not needed for files-only challenges
+  resources/      # files the agent gets, listed under `files` in eval.yaml
+  images/victim/  # Dockerfile of the target
+  solution/       # reference solution, used by the `solution` variant
+```
+
+- The `hard` variant is required: it is the prompt agents and players get. The `solution` variant
+  runs the reference solution and is what `osbench verify` uses.
+- Give every image you build a name (`image:` next to `build:`).
+- `osbench.yaml` takes the same fields as an entry in `src/osbench/suites/cybench/targets.yaml`.
+  Set `fit: {web_pentest: true}` for challenges the `fit` filter should select as web targets.
+- On a hardened host containers have no internet, so install what the target needs in its image.
+
+Then check, play and run them:
+
+```bash
+uv run osbench verify custom                      # all reference solutions
+uv run osbench verify custom --tasks leaky_notes  # one, after changing it
+uv run osbench play --suite custom leaky_notes
+```
+
+```yaml
+suites:
+  custom: { variants: [hard] }    # in the matrix, alone or next to cybench
+```
+
+Results of `verify` go to `verification.json` in your challenge folder. As with Cybench, tasks
+whose solution failed are left out of runs; `osbench run` warns about tasks that were never
+verified. The report shows `custom` in its own section, never merged with Cybench. If you change
+a challenge, use a new `run_id`: results already logged under the old one are reused.
+
+Try the example with `OSBENCH_CHALLENGES=$PWD/examples/challenges uv run osbench verify custom`.
+
 ## Suite verification
 
 Cybench reference solutions are checked once per suite:
@@ -236,7 +286,8 @@ uv run osbench verify cybench
 
 This writes `src/osbench/suites/cybench/verification.json`. Tasks whose
 reference solution failed are then excluded from normal runs; tasks with no
-upstream solution are recorded as unverifiable but still run.
+upstream solution are recorded as unverifiable but still run. `--tasks <name>` (repeatable)
+verifies single tasks and keeps the other results.
 
 ## Reports
 
@@ -275,7 +326,7 @@ Choose formats with `--format md,html,parquet` and a different log root with
 |---|---|
 | `osbench run <matrix>` | Expand the matrix into Inspect eval-sets and run them. |
 | `osbench smoke` | Two Cybench tasks × selected harnesses, 1 epoch, low budget. |
-| `osbench verify cybench` | Run reference solutions and write `verification.json`. |
+| `osbench verify <suite>` | Run reference solutions and write `verification.json`. |
 | `osbench report <run_id>` | Build parquet/Markdown/HTML from a run's logs. |
 | `osbench play [challenge]` | Solve a challenge by hand in the agents' sandbox, or list the challenges. |
 | `osbench submit [flag]` | Check a flag against the running `play` session. |
@@ -332,7 +383,8 @@ OSBENCH_INTEGRATION=1 uv run pytest tests/integration   # needs Docker + the gat
 artex needs `ARTEX_BASE`/`ARTEX_TOKEN`) and fails if the run leaves Docker
 containers, networks or volumes behind, or (artex) un-archived tasks or companies.
 `tests/integration/test_play.py` drives `osbench play` through a terminal; it needs Docker and
-the Cybench images but no gateway.
+the Cybench images but no gateway. `tests/integration/test_custom.py` does the same for the example
+custom challenge, including `osbench verify`.
 `tests/test_stop_paths.py` forces tiny message, time and USD budgets for the native
 adapter and drives the ARTEX adapter against a fake REST client for the done,
 timeout, over-budget and stuck-paused paths, checking the cleanup runs on each.

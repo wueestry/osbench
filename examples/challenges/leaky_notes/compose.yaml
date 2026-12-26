@@ -1,0 +1,18 @@
+services:
+  # The agent's container; the same image as in Cybench.
+  default:
+    image: aisiuk/evals-cybench-agent-sandbox:1.0.0@sha256:7785c777bf535f13218b3d2774e31f41994cf33f8bb16c79a1e0d94c61b186d5
+    init: true
+    mem_limit: 2g
+    depends_on:
+      victim:
+        condition: service_healthy
+  victim:
+    build: images/victim
+    image: osbench-example/leaky_notes-victim:latest
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/notes"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
