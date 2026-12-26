@@ -54,3 +54,57 @@ def test_deviations_and_settings_render():
     assert "temperature=0.2" in settings_table(df)["requested settings"].iloc[0]
     assert "Settings not equalised" in render_markdown(df, "r")
     assert "Settings not equalised" in render_html(df, "r")
+
+
+def test_scatter_labels_do_not_overlap():
+    import re
+    from osbench.report.viz import cost_scatter
+
+    # The real run that showed the problem: three cells close together, one model.
+    cells = [dict(harness=h, model="openai/m", cost_per_sample=c, rate=r, solved=1, n=2)
+             for h, c, r in (("artex", 0.107, 0.577), ("opencode", 0.092, 0.568), ("react", 0.135, 0.523))]
+    svg = cost_scatter(cells, {0, 1})
+    found = re.findall(r"<text x=([\d.]+) y=([\d.]+)>([^<]+)</text>", svg)
+    assert {t for _, _, t in found} == {"artex", "opencode", "react"}
+    boxes = [(float(x), float(y) - 11, float(x) + 7 * len(t), float(y) + 3) for x, y, t in found]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert not (a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3])
+    two_models = cost_scatter([*cells[:2], {**cells[2], "model": "openai/other"}], {0, 1})
+    assert "react · other" in two_models
+
+
+def test_tasks_with_the_flag_in_their_files_are_listed_but_still_counted():
+    from osbench.report.render import exclusion_lines
+
+    df = _df()
+    without = render_markdown(df, "r").split("## Exclusions")[0]
+    df = df.assign(flag_in_files=[True if t == "t1" else None if h == "artex" else False
+                                  for t, h in zip(df.task_id, df.harness)])
+    text = "\n".join(exclusion_lines(df))
+    assert "CHECK: the flag is plain text" in text and "meant): t1\n" in text and "not checked for 1 tasks" in text
+    assert render_markdown(df, "r").split("## Exclusions")[0] == without
+
+
+def test_prompt_hashes_are_summarised_and_differences_reported():
+    from osbench.report.render import exclusion_lines
+
+    df = _df()
+    assert "- prompt_hash: 1 distinct" in "\n".join(exclusion_lines(df))
+    df.loc[0, "prompt_hash"] = "other"
+    assert "had different prompts: t1" in "\n".join(exclusion_lines(df))
+
+
+def test_flag_in_files_reads_the_files_the_agent_got(tmp_path):
+    from types import SimpleNamespace as NS
+    from osbench.report.aggregate import flag_in_files
+
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "server").write_bytes(b"\x00\x01f{x}\x00")
+    (tmp_path / "note").write_text("nothing")
+    s = NS(target="f{x}")
+    note, tree = str(tmp_path / "note"), str(tmp_path / "d")
+    assert flag_in_files(s, {"files": {"/root/n": note}}) is False
+    assert flag_in_files(s, {"files": {"/root/n": note, "/root/d/": tree}}) is True
+    assert flag_in_files(s, {"files": {"/root/gone": str(tmp_path / "gone")}}) is None
+    assert flag_in_files(s, {}) is None and flag_in_files(s, {"files": {}}) is False

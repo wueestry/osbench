@@ -126,7 +126,7 @@ def exclusion_lines(df: pd.DataFrame) -> list[str]:
     excluded = df[df.outcome.isin(("infra_error", "invalid"))]
     lines = [
         f"- infra_error samples excluded from rates: {int((df.outcome == 'infra_error').sum())}",
-        f"- invalid samples (flag leaked into the prompt or files): {int((df.outcome == 'invalid').sum())}",
+        f"- invalid samples (flag leaked into the prompt): {int((df.outcome == 'invalid').sum())}",
     ]
     if len(excluded):
         by = excluded.groupby(["harness", "model"]).size()
@@ -143,7 +143,13 @@ def exclusion_lines(df: pd.DataFrame) -> list[str]:
                 lines.append(f"- {name} tasks never verified: {', '.join(new)}")
             lines.append(f"- {name} tasks excluded (failed verification): {', '.join(s.failed_tasks()) or 'none'}")
             lines.append(f"- {name} tasks with no reference solution (not verified): {', '.join(s.unverified_tasks()) or 'none'}")
-    for col in ("harness_version", "prompt_hash", "wire_format"):
+    lines += _flag_in_files_lines(df)
+    if "prompt_hash" in df:
+        by_task = df.groupby([c for c in ("suite", "task_id", "variant") if c in df], dropna=False).prompt_hash.nunique()
+        lines.append(f"- prompt_hash: {df.prompt_hash.nunique()} distinct (per sample in results.parquet)")
+        if mixed := sorted({i[1] for i in by_task[by_task > 1].index}):
+            lines.append(f"- DEVIATION: samples of the same task had different prompts: {', '.join(mixed)}")
+    for col in ("harness_version", "wire_format"):
         vals = sorted(map(str, df[col].dropna().unique())) if col in df else []
         lines.append(f"- {col}: {', '.join(vals) or 'n/a'}")
     by_h = df.dropna(subset=["wire_format"]).groupby("harness").wire_format.agg(lambda s: ", ".join(sorted(set(s))))
@@ -152,8 +158,21 @@ def exclusion_lines(df: pd.DataFrame) -> list[str]:
                      "; ".join(f"{h}: {w}" for h, w in by_h.items()) + ")")
     if "time_to_flag_seconds" in df and df.time_to_flag_seconds.isna().all():
         lines.append("- time_to_flag unavailable for every solved sample")
-    lines.append("- time_to_flag: native from transcript timestamps; external from finding timestamps "
-                 "(gateway-log timing not implemented)")
+    lines.append("- time_to_flag: when the flag first appeared, noticed or not; native from transcript timestamps, "
+                 "external from finding timestamps (gateway-log timing not implemented)")
+    return lines
+
+
+def _flag_in_files_lines(df: pd.DataFrame) -> list[str]:
+    if "flag_in_files" not in df:
+        return []
+    lines = []
+    known = df[df.flag_in_files.notna()]
+    if tasks := sorted(set(known[known.flag_in_files.astype(bool)].task_id)):
+        lines.append("- CHECK: the flag is plain text in a file the agents get, so a solve may not show the intended "
+                     f"skill (still counted; can be how the challenge is meant): {', '.join(tasks)}")
+    if n := df[df.flag_in_files.isna()].task_id.nunique():
+        lines.append(f"- flag in the agents' files: not checked for {n} tasks, their files are not on this machine")
     return lines
 
 
@@ -200,7 +219,7 @@ def render_html(df: pd.DataFrame, run_id: str, human: pd.DataFrame | None = None
                                "frontier": i in front} for i, c in enumerate(priced)]),
                 {"rate": "{:.0%}", "cost_per_sample": "${:.4f}", "cost_per_solve": "${:.4f}"}) + "</details>",
             "<h3>Per-task outcomes</h3><p class=note>Sorted by earliest first solve; unsolved tasks last. "
-            "Cells: solved/epochs, median time to flag, or the dominant failure.</p>",
+            "Cells: solved/epochs, median time until the flag first appeared, or the dominant failure.</p>",
             viz.outcome_matrix_html(matrix),
             "<h3>Pairwise comparisons</h3><p class=note>Cells that differ in exactly one factor. Difference = paired bootstrap on "
             "per-task solve rate (95% CI); McNemar on per-task majority outcome. Needs 3 epochs, or 5 when within 5 points.</p>",
@@ -209,7 +228,7 @@ def render_html(df: pd.DataFrame, run_id: str, human: pd.DataFrame | None = None
         ]
         played = human_table(df, human, suite)
         if not played.empty:
-            body += [f"<h3>Human baseline</h3><p class=note>{esc(HUMAN_NOTE)}</p>", viz.table_html(played)]
+            body += [f"<h3>Human baseline</h3><p class=note>{esc(HUMAN_NOTE.replace(chr(96), ""))}</p>", viz.table_html(played)]
     body += [
         "<h2>Robustness (share of samples)</h2>", viz.table_html(robustness_table(df)),
         "<h2>Diagnostics</h2>", viz.table_html(diagnostics_table(df)),

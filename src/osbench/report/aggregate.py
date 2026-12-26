@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -108,6 +109,33 @@ def deep_text(value: Any) -> str:
     return ""
 
 
+@lru_cache(maxsize=4096)
+def _file_has(path: str, flag: str) -> bool | None:
+    try:
+        return flag.encode() in Path(path).read_bytes()
+    except OSError:
+        return None
+
+
+def flag_in_files(sample: EvalSample, osb: dict[str, Any]) -> bool | None:
+    """Whether the flag is plain text in a file the agent was given; None if that is unknown.
+
+    Not proof of a leak: finding it can be the challenge. The files are read where they were
+    when the sample ran, so this is only known on a machine that still has them.
+    """
+    from osbench.play import PlayError, file_plan
+    from osbench.scoring.flag import clean
+
+    flag = clean(sample.target if isinstance(sample.target, str) else "".join(sample.target or []))
+    if not flag or "files" not in osb:
+        return None
+    try:
+        found = [_file_has(str(path), flag) for _, _, path in file_plan(osb["files"])]
+    except PlayError:
+        return None
+    return True if True in found else None if None in found else False
+
+
 def _usage_totals(sample: EvalSample) -> tuple[dict[str, int], int]:
     tot = dict(input=0, output=0, cache_read=0, cache_write=0)
     for u in (sample.model_usage or {}).values():
@@ -159,6 +187,7 @@ def sample_row(log: EvalLog, sample: EvalSample, run_id: str, config_hash: str,
         "flag_reported": bool(smeta.get("flag_reported")),
         "flag_observed": bool(smeta.get("flag_observed")),
         "wrong_flag": bool(smeta.get("wrong_flag")),
+        "flag_in_files": flag_in_files(sample, osb),
         "stop_reason": stop,
         "cost_usd": cost_usd(usage, prices.get(model)),
         "input_tokens": usage["input"],

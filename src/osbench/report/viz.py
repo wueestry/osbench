@@ -105,7 +105,11 @@ def headline_heatmap(cells: list[dict[str, Any]]) -> str:
 
 
 def cost_scatter(cells: list[dict[str, Any]], front: set[int], width: int = 680, height: int = 380) -> str:
-    """Solve rate vs cost per sample. Colour = harness (first 3 slots, rest 'Other')."""
+    """Solve rate vs cost per sample. Colour = harness (first 3 slots, rest 'Other').
+
+    Labels leave out the model when there is only one, and a label that fits nowhere is dropped
+    (the tooltip and table view still have it); frontier cells are placed first.
+    """
     if not cells:
         return "<p class=note>No priced cells: fill configs/prices.yaml to see cost.</p>"
     L, R, T, B = 52, 24, 34, 44
@@ -131,22 +135,48 @@ def cost_scatter(cells: list[dict[str, Any]], front: set[int], width: int = 680,
     if len(fpts) > 1:
         d = "M" + " L".join(f"{X(c['cost_per_sample']):.1f},{Y(c['rate']):.1f}" for c in fpts)
         out.append(f"<path class=ref d='{d}' stroke-linejoin=round stroke-linecap=round />")
+    points = [(X(c["cost_per_sample"]), Y(c["rate"])) for c in cells]
+    one_model = len({c["model"] for c in cells}) == 1
+    labels = [c["harness"] if one_model else cell_label(c["harness"], c["model"]) for c in cells]
+    spots = _place_labels(points, labels, sorted(range(len(cells)), key=lambda i: i not in front), L + pw)
     for i, c in enumerate(cells):
-        cx, cy = X(c["cost_per_sample"]), Y(c["rate"])
+        cx, cy = points[i]
         tip = f"{c['solved']}/{c['n']} solved · {usd(c['cost_per_sample'], 4)} per sample" + (" · on frontier" if i in front else "")
         out.append(
             f"<g tabindex=0 data-v='{esc(cell_label(c['harness'], c['model']))}' data-l='{esc(tip)}'>"
             f"<circle class=hit cx={cx:.1f} cy={cy:.1f} r=14 /><circle class=pt cx={cx:.1f} cy={cy:.1f} r=5 fill='{color(c['harness'])}' /></g>"
         )
-        if i in front:  # label only the frontier cells
-            anchor, dx = ("end", -9) if cx > L + pw * 0.6 else ("start", 9)
-            out.append(f"<text x={cx + dx:.1f} y={cy - 10:.1f} text-anchor={anchor}>{esc(cell_label(c['harness'], c['model']))}</text>")
+        if i in spots:
+            x, y = spots[i]
+            out.append(f"<text x={x:.1f} y={y:.1f}>{esc(labels[i])}</text>")
     out.append("</svg>")
     legend = "".join(
         f"<span><i style='background:{color(h) if slot[h] else 'var(--other)'}'></i>{esc(h)}</span>"
         for h in harnesses if slot[h]
     ) + ("<span><i style='background:var(--other)'></i>Other</span>" if any(not slot[h] for h in harnesses) else "")
     return f"<div class=legend>{legend}<span>Line: Pareto frontier</span></div>{''.join(out)}"
+
+
+def _place_labels(
+    points: list[tuple[float, float]], labels: list[str], order: list[int], right: float,
+) -> dict[int, tuple[float, float]]:
+    """Baseline start (x, y) per label, so that no label covers a point or another label."""
+    taken = [(x - 7, y - 7, x + 7, y + 7) for x, y in points]
+    out: dict[int, tuple[float, float]] = {}
+    for i in order:
+        (cx, cy), w = points[i], 7 * len(labels[i])  # 12px text: 7px per character is generous
+        for dy in (-11, 20, -26, 35):
+            for x in (cx - w / 2, cx + 9, cx - 9 - w):
+                box = (x, cy + dy - 11, x + w, cy + dy + 3)
+                if x >= 0 and box[2] <= right and not any(
+                    box[0] < t[2] and t[0] < box[2] and box[1] < t[3] and t[1] < box[3] for t in taken
+                ):
+                    taken.append(box)
+                    out[i] = (x, cy + dy)
+                    break
+            if i in out:
+                break
+    return out
 
 
 def _nice_ceil(v: float) -> float:
